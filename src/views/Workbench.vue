@@ -3012,6 +3012,7 @@ watch(() => editor.mode, (m) => {
       @open-file="openFileByDialog"
       @open-workspace="openWorkspace"
       @new-workspace="createWorkspace"
+      @open-recent="openFilePath"
       @new="newFromTemplate(TEMPLATES[0])"
       @new-kernel="newKernelFile"
       @new-code="newCodeFile"

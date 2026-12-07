@@ -20,6 +20,7 @@ import { useI18n } from '../i18n';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { flushSessionSnapshot } from '../utils/sessionSnapshot';
 import AppDialog from './AppDialog.vue';
+import RecentFilesMenu from './RecentFilesMenu.vue';
 
 const props = defineProps<{
   mode: EditorMode;
@@ -55,6 +56,8 @@ const emit = defineEmits<{
   (e: 'open-file'): void;
   (e: 'open-workspace'): void;
   (e: 'new-workspace'): void;
+  /** 最近打开（文档级）：点击最近文件请求重开，接线与欢迎页/收藏同一函数（openFilePath） */
+  (e: 'open-recent', path: string): void;
   (e: 'toggle-sidebar'): void;
   (e: 'new'): void;
   (e: 'new-kernel', kind: 'md' | 'mh'): void;
@@ -394,6 +397,12 @@ function onFileItem(e: 'new' | 'open-file' | 'new-workspace' | 'open-workspace')
   else emit('open-workspace');
 }
 
+/** 最近文件面板（RecentFilesMenu）点击打开：同其他菜单项口径，先收起再分发 */
+function onRecentOpen(path: string) {
+  closeMenu();
+  emit('open-recent', path);
+}
+
 /** 导出类菜单项（同属文件菜单）：派发语义事件后统一收起（避免遮挡后续操作） */
 function onExportItem(
   e:
@@ -534,6 +543,9 @@ function onDocKeydown(e: KeyboardEvent) {
             <span>{{ t('toolbar.menuOpenWorkspace') }}</span>
             <kbd class="mk-menu-key">{{ modShiftHint('O') }}</kbd>
           </button>
+
+          <!-- 最近打开（文档级）：跨工作区直达重开，空列表时面板整体隐藏（组件内自管空态） -->
+          <RecentFilesMenu @open="onRecentOpen" />
 
           <div class="mk-menu-sep" />
 

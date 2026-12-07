@@ -37,6 +37,9 @@ export default {
       menuOpenFile: '打开文件',
       menuNewWorkspace: '新建工作区',
       menuOpenWorkspace: '打开工作区',
+      // 最近打开（文档级，文件菜单内面板）
+      recentFiles: '最近打开',
+      clearRecentFiles: '清空最近打开',
       autoSave: '自动保存',
       autoSaveTipOn: '自动保存已开启，点击关闭',
       autoSaveTipOff: '自动保存已关闭，点击开启',
@@ -116,6 +119,9 @@ export default {
       menuOpenFile: 'Open file',
       menuNewWorkspace: 'New workspace',
       menuOpenWorkspace: 'Open workspace',
+      // Recent files (panel inside the File menu)
+      recentFiles: 'Recent files',
+      clearRecentFiles: 'Clear recent files',
       autoSave: 'Auto save',
       autoSaveTipOn: 'Auto save is on — click to turn off',
       autoSaveTipOff: 'Auto save is off — click to turn on',
