@@ -73,6 +73,7 @@ import { useSearchStore } from '../stores/searchStore';
 import { useFilePickerStore } from '../stores/filePickerStore';
 import { usePetStore } from '../stores/petStore';
 import { useExternalChangeGuard } from '../composables/useExternalChangeGuard';
+import { useReadingPosition } from '../composables/useReadingPosition';
 
 import {
   getFileMeta,
@@ -711,22 +712,35 @@ function engineOfTab(tab: { kind: string } | undefined): EngineHandle | null {
   if (tab.kind === 'mh') return wangEngineRef.value;
   return codeEngineRef.value;
 }
+// 阅读位置记忆（功能组3-13，坑13）：编排全在 useReadingPosition（滚动停顿防抖、
+// 首次激活恢复、引擎就绪重试、启动整表载入），本层只注入依赖 + watcher/onSpyScroll 接线
+const readingPos = useReadingPosition({
+  engineOf: engineOfTab,
+  activeEngine: () => engineRef.value,
+  isEnabled: () => settings.settings.rememberReadingPos,
+});
 watch(
   () => tabs.activeId,
   (id, oldId) => {
+    const oldTab = oldId ? tabs.tabs.find((t) => t.id === oldId) : undefined;
     if (oldId) {
-      const top = engineOfTab(tabs.tabs.find((t) => t.id === oldId))?.captureScroll?.() ?? 0;
+      const top = engineOfTab(oldTab)?.captureScroll?.() ?? 0;
       if (top) tabScroll.set(oldId, top);
       else tabScroll.delete(oldId); // 停在文档头：删存档，切回来本就从顶部开始
     }
+    // 阅读位置：切走即落袋（内部先撤未决的滚动停顿采集，防把新标签的行程记到旧文档头上）
+    readingPos.onTabSwitchAway(oldTab);
     // 关掉的标签不留档（Map 只随标签数增长）
     for (const key of [...tabScroll.keys()]) {
       if (!tabs.tabs.some((t) => t.id === key)) tabScroll.delete(key);
     }
     const target = id ? tabScroll.get(id) ?? 0 : 0;
     if (target) engineOfTab(tabs.activeTab)?.restoreScroll?.(target);
+    // 跨会话阅读位置恢复：每标签每运行只一次，且让位于上面的会话内像素档
+    readingPos.onTabActivated(id, !!target);
   },
 );
+
 /** 标记文档所在目录（相对资源经 asset:// base 解析） */
 const markupDocDir = computed(() => {
   const p = tabs.activeTab?.path;
@@ -1606,6 +1620,7 @@ function measureActiveHeading() {
 /** 90ms 节流 + 尾随补一次：只为一行高亮变色，不需要每帧量；
  *  也不用 rAF —— 页面切到后台时 rAF 停摆，那种写法会把节流标记永久卡住 */
 function onSpyScroll() {
+  readingPos.onScrollCapture(); // 阅读位置（功能组3-13，坑13）：滚动停顿后采集
   const wait = 90 - (performance.now() - spyLast);
   if (wait <= 0) {
     spyLast = performance.now();
@@ -3202,8 +3217,14 @@ onMounted(async () => {
         editor.showToast(t('workbench.toast.lastWsUnavailable'), 'info');
       })
     : Promise.resolve();
-  // 会话恢复（更新重启/崩溃后还原标签页与未保存草稿）：干净页读盘，脏页用快照草稿
-  const sessionTask = hydrateSession().catch(() => null);
+  // 会话恢复（更新重启/崩溃后还原标签页与未保存草稿）：干净页读盘，脏页用快照草稿。
+  // 回调把会话活动标签预标为「已恢复」：它的定位由下方光标行还原（scrollToRestoredCursor）
+  // 独占——两套恢复同帧互拽会抖，阅读位置恢复让位（功能组3-13，坑13）
+  const sessionTask = hydrateSession((id) => readingPos.markRestored(id)).catch(() => null);
+  // 阅读位置表先进缓存（功能组3-13，坑13）：必须赶在启动文件打开之前——openArgsFiles
+  // 激活标签会触发上面 activeId watcher 的恢复分支，晚一拍恢复就只能吃闭门羹。
+  // 读不到（首启无文件 / IO 故障）按「无历史」工作，不阻塞启动
+  await readingPos.loadCache();
 
   // 启动文件先开：不再等工作区树与会话恢复（两者照常并行，完成后补联动）。
   // 打开失败或全被分流时 opened 为 null，闸门放开回落欢迎页（toast 已由 openFilePath 给出）。

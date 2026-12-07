@@ -49,3 +49,49 @@ export function captureScrollTop(hostOf: () => HTMLElement | null): number {
   // 停在文档头不必存档：切回来本就从顶部开始，写 0 反而覆盖不了历史值
   return host.scrollTop > EPS ? host.scrollTop : 0;
 }
+
+/* ———— 阅读位置记忆（功能组3-13，坑13）：跨会话的「比例」存取 ————
+ * 会话内像素存档（上面的 capture/restoreScrollTop）只在本次运行内有效；跨会话恢复
+ * 必须换比例口径：下次打开时窗口大小、分栏状态、字体渲染都可能不同，像素值没有
+ * 意义，而「视口顶 / 可滚动总高」在任意布局下都指向同一相对位置。 */
+
+/** 取滚动比例（0~1）：宿主缺失或内容不足一屏（可滚动量 ≤ EPS）返回 0，
+ *  上层据此跳过记录——「文档太短没有滚动」不是有效位置，不能存进历史表覆盖旧值 */
+export function captureScrollRatio(hostOf: () => HTMLElement | null): number {
+  const host = hostOf();
+  if (!host) return 0;
+  const max = host.scrollHeight - host.clientHeight;
+  if (max <= EPS) return 0;
+  return Math.min(1, Math.max(0, host.scrollTop / max));
+}
+
+/** 按比例恢复滚动位置。与 restoreScrollTop 共用同一张恢复代次表：任何显式定位
+ *  （搜索命中 gotoLine、大纲跳转）都会把它作废，绝不会在几帧后把视口拽回去。
+ *  每帧按「当前布局」重算像素目标——引擎刚挂载时文档总高还在增量生长，写死像素必被
+ *  钳制；tries 给足 120 帧（约 2s）以覆盖超大文档的渐进渲染。 */
+export function restoreScrollRatio(
+  hostOf: () => HTMLElement | null,
+  ratio: number,
+  tries = 120,
+): void {
+  if (!Number.isFinite(ratio) || ratio <= 0) return;
+  const my = ++restoreGen;
+  let left = tries;
+  const step = (): void => {
+    if (my !== restoreGen) return; // 期间发生过显式定位：让位
+    const host = hostOf();
+    if (!host || left-- <= 0) return;
+    const max = host.scrollHeight - host.clientHeight;
+    if (max <= EPS) {
+      requestAnimationFrame(step); // 布局还没排出来：留待下一帧再量
+      return;
+    }
+    const top = ratio * max;
+    host.scrollTop = top;
+    // 被钳制（内容还没排到那么高）就下一帧再写一次
+    if (Math.abs(host.scrollTop - top) > EPS) {
+      requestAnimationFrame(step);
+    }
+  };
+  requestAnimationFrame(step);
+}

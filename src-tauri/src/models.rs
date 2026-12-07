@@ -301,6 +301,11 @@ fn default_version_history_max_per_doc() -> u32 {
     30
 }
 
+/// 阅读位置记忆开关（功能组3-13，坑13）：出厂开；关掉后停止采集与恢复（已存数据保留）
+fn default_remember_reading_pos() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -444,6 +449,10 @@ pub struct AppSettings {
     /// 非法值（0/越界）由 settings_service::save 夹回 5~200
     #[serde(default = "default_version_history_max_per_doc")]
     pub version_history_max_per_doc: u32,
+    /// 阅读位置记忆（功能组3-13，坑13）：开着时记录每份文档的滚动进度，
+    /// 重开文档回到上次读到的地方；关掉后停止记录与恢复，已存数据保留不删
+    #[serde(default = "default_remember_reading_pos")]
+    pub remember_reading_pos: bool,
 }
 
 impl Default for AppSettings {
@@ -501,6 +510,28 @@ impl Default for AppSettings {
             pet_tips_seen: Vec::new(),
             version_history_enabled: default_version_history_enabled(),
             version_history_max_per_doc: default_version_history_max_per_doc(),
+            remember_reading_pos: default_remember_reading_pos(),
         }
     }
 }
+
+/// 单份文档的阅读位置存档（功能组3-13，坑13）：reading-pos.json 的一条 map 项。
+/// ratio 存 0~1 归一化比例而不是像素——窗口尺寸 / 字号 / 版式宽度变了，还原时
+/// 按当前布局反算仍落在「读到全文大约几成」；line 是光标行（1 起）兜底，
+/// 比例不可用（内容不足一屏被记 0）时按行定位；at_ms 为最后更新时间，
+/// 兼作超量淘汰的 LRU 键。字段宽容缺省：单条残缺不废整表。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReadingPosEntry {
+    /// 滚动进度 0~1（不足一屏时为 0，即「没有值得记的位置」）
+    pub ratio: f64,
+    /// 光标所在行（1 起）：ratio 无效时的按行兜底定位
+    pub line: u32,
+    /// 最后更新时间（Unix 毫秒）：LRU 淘汰键
+    pub at_ms: i64,
+}
+
+/// 阅读位置存档表：绝对路径 → 存档。独立小文件（不进 settings.json——那是用户
+/// 显式偏好；也不进 session.json——那个整包随会话清写），位置是按文档路径
+/// 累积、跨会话长存的第三类状态
+pub type ReadingPosMap = std::collections::HashMap<String, ReadingPosEntry>;

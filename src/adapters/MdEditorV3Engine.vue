@@ -27,7 +27,7 @@ import { setWikiRenderContext } from '../utils/wikiLink';
 import { setCurrentDocDir, setupMdRenderer, renderMermaidSvg } from './mdRendererConfig';
 import { setCmFind } from './findHighlight';
 import type { FindOptions } from '../utils/mdReplace';
-import { captureScrollTop, restoreScrollTop } from './scrollRestore';
+import { captureScrollRatio, captureScrollTop, restoreScrollRatio, restoreScrollTop } from './scrollRestore';
 import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable } from '../utils/mdTable';
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
 import { setFocusMode, setFocusScope } from './cmFocusLine';
@@ -1510,6 +1510,16 @@ function restoreScroll(top: number): void {
   restoreScrollTop(scrollHost, top);
 }
 
+/* 跨会话阅读位置（功能组3-13，坑13）：比例口径的存取——重开文档时窗口大小、
+ * 分栏状态、字号都可能已变，像素存档必然错位，比例在任意布局下都对得上同一相对位置 */
+function captureReadingRatio(): number {
+  return captureScrollRatio(scrollHost);
+}
+
+function restoreReadingRatio(ratio: number): void {
+  restoreScrollRatio(scrollHost, ratio);
+}
+
 /** 换文档后回顶：restoreScrollTop 对 0 明确跳过（0 不算有效存档），这里直接写。
  *  分栏态两侧一起归零——内核按**比例**同步，只动一侧会先跳一下再被另一侧拉回 */
 function scrollToTop(): void {
@@ -1644,6 +1654,8 @@ defineExpose({
   replaceDocText,
   captureScroll,
   restoreScroll,
+  captureReadingRatio,
+  restoreReadingRatio,
   scrollToTop,
   smoothBackToTop,
   readingProgress,

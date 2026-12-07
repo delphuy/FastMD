@@ -245,6 +245,11 @@ pub fn run() -> tauri::Result<()> {
             commands::history_cmd::save_doc_version,
             commands::history_cmd::delete_doc_version,
             commands::history_cmd::prune_doc_versions,
+            // 阅读位置记忆（功能组3-13，坑13）：按文档路径存滚动比例，重开文档时还原。
+            // 命令名锁定 AGENTS.md §1.3（get/set_reading_positions，整表读写），
+            // upsert/夹紧/200 条 LRU 在前端 useReadingPosition 做，此处随会话档挂 session_cmd
+            commands::session_cmd::get_reading_positions,
+            commands::session_cmd::set_reading_positions,
         ])
         .build(tauri::generate_context!())?;
 

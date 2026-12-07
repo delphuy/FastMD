@@ -84,6 +84,9 @@ export default {
       versionHistoryHint:
         '保存时自动留存历史版本，任意两版可比较差异，可一键恢复；关闭后不再新增留存（已有版本仍可查看）',
       versionHistoryMax: '每份文档最多保留（{n} 版）',
+      rememberReadingPos: '记住阅读位置',
+      rememberReadingPosHint:
+        '重开文档自动回到上次读到的位置；按滚动比例还原，窗口大小、字号变了也对得上位；关闭后停止记录与恢复（已记住的位置保留）',
       scrollSync: '滚动同步',
       scrollSyncHint: '编辑 / 分栏视图两侧滚动跟随',
       showToolbar: '显示功能栏',
@@ -281,6 +284,9 @@ export default {
       versionHistoryHint:
         'Keep a snapshot on save so any two versions can be compared and restored in one click; turning this off stops new snapshots (existing ones stay viewable)',
       versionHistoryMax: 'Keep per document ({n} versions)',
+      rememberReadingPos: 'Remember reading position',
+      rememberReadingPosHint:
+        'Reopening a document returns to where you left off; restored by scroll ratio, so window size or font changes stay aligned; turning this off stops recording and restoring (stored positions are kept)',
       scrollSync: 'Scroll sync',
       scrollSyncHint: 'Keep both panes scrolling together in Edit / Split view',
       showToolbar: 'Show toolbar',

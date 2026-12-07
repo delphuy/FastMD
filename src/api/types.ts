@@ -261,6 +261,9 @@ export interface AppSettings {
   versionHistoryEnabled: boolean;
   /** 每文档保留的版本上限（5~200，后端 save 时夹紧）：超限淘汰最旧未锁定条目 */
   versionHistoryMaxPerDoc: number;
+  /** 阅读位置记忆（功能组3-13，坑13）：重开文档回到上次读到的位置（按滚动比例还原，
+   *  窗口大小、字号变了也能对位）。关掉后停止记录与恢复，已存的位置数据保留 */
+  rememberReadingPos: boolean;
 }
 
 /** 码猫提示话量三档（设置-码猫；与 petStore 的限流间隔一一对应） */
@@ -335,4 +338,22 @@ export const DEFAULT_SETTINGS: AppSettings = {
   petTipsSeen: [],
   versionHistoryEnabled: true,
   versionHistoryMaxPerDoc: 30,
+  rememberReadingPos: true,
 };
+
+/** 单份文档的阅读位置存档（功能组3-13，坑13）：reading-pos.json 的一条 map 项。
+ *  与 Rust 侧 models.rs 的 ReadingPosEntry 逐字段镜像（serde camelCase）。
+ *  ratio 存 0~1 归一化比例（窗口尺寸/字号/版式变了仍指同一相对位置）；line 是
+ *  光标行（1 起）兜底；atMs 兼作超量淘汰的 LRU 键。字段宽容缺省：单条残缺不废整表 */
+export interface ReadingPosEntry {
+  /** 滚动进度 0~1（不足一屏时为 0，即「没有值得记的位置」） */
+  ratio: number;
+  /** 光标所在行（1 起）：ratio 无效时的按行兜底定位 */
+  line: number;
+  /** 最后更新时间（Unix 毫秒）：LRU 淘汰键 */
+  atMs: number;
+}
+
+/** 阅读位置存档表：绝对路径 → 存档。整表 get/set（命令名锁定 AGENTS.md §1.3
+ *  第 13 行），与 Rust 侧 models.rs 的 ReadingPosMap 互为镜像 */
+export type ReadingPosMap = Record<string, ReadingPosEntry>;

@@ -27,7 +27,7 @@ import type { FindOptions } from '../utils/mdReplace';
 import type { OutlineItem } from '../stores/editorStore';
 import { useI18n } from '../i18n';
 import { modKey, altHint } from '../utils/keyHint';
-import { captureScrollTop, restoreScrollTop } from './scrollRestore';
+import { captureScrollRatio, captureScrollTop, restoreScrollRatio, restoreScrollTop } from './scrollRestore';
 import { createReadFocus } from '../utils/readFocusBlock';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { joinRelPath } from '../utils/pathJoin';
@@ -682,6 +682,16 @@ function restoreScroll(top: number): void {
   restoreScrollTop(findScrollRoot, top);
 }
 
+/* 跨会话阅读位置（功能组3-13，坑13）：比例口径的存取——重开文档时窗口大小、
+ * 分栏状态、字号都可能已变，像素存档必然错位，比例在任意布局下都对得上同一相对位置 */
+function captureReadingRatio(): number {
+  return captureScrollRatio(findScrollRoot);
+}
+
+function restoreReadingRatio(ratio: number): void {
+  restoreScrollRatio(findScrollRoot, ratio);
+}
+
 /** 换文档后回顶：restoreScrollTop 对 0 明确跳过（0 不算有效存档），这里直接写 */
 function scrollToTop(): void {
   const host = findScrollRoot();
@@ -733,6 +743,8 @@ defineExpose({
   getDisplayHtml,
   captureScroll,
   restoreScroll,
+  captureReadingRatio,
+  restoreReadingRatio,
   scrollToTop,
   smoothBackToTop,
   readingProgress,

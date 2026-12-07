@@ -113,8 +113,12 @@ export interface HydrateResult {
  * 读取快照并重建标签页。干净标签读盘（文件已删则跳过），
  * 脏标签优先用快照草稿内容（文件被删也恢复草稿，元数据降级 utf-8）。
  * 返回活动标签供调用方同步全局编辑态；光标行由调用方滚动定位。
+ * onActiveRestored：活动标签 id 确定后、activate 前回调（阅读位置记忆，
+ * 功能组3-13，坑13——用它预打「已恢复」标记，把定位权让给光标行还原）。
  */
-export async function hydrateSession(): Promise<HydrateResult> {
+export async function hydrateSession(
+  onActiveRestored?: (tabId: string) => void,
+): Promise<HydrateResult> {
   const tabs = useTabsStore();
   let snap: SessionSnapshot | null = null;
   try {
@@ -164,6 +168,9 @@ export async function hydrateSession(): Promise<HydrateResult> {
   if (ai != null && ai >= 0 && ai < restoredIds.length) {
     const id = restoredIds[ai];
     if (id) {
+      // 阅读位置记忆（功能组3-13，坑13）：会话活动标签的定位由启动流程的
+      // scrollToRestoredCursor（光标行）负责，须先打标记让阅读位置恢复让位
+      onActiveRestored?.(id);
       tabs.activate(id);
       active = tabs.tabs.find((t) => t.id === id) ?? null;
     }

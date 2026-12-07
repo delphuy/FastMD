@@ -14,7 +14,7 @@ import { mkFindExtension, setCmFind } from './findHighlight';
 import type { FindOptions } from '../utils/mdReplace';
 import { focusLineExtension, setFocusMode, setFocusScope } from './cmFocusLine';
 import { typewriterExtension, setTypewriterMode } from './cmTypewriter';
-import { captureScrollTop, restoreScrollTop } from './scrollRestore';
+import { captureScrollRatio, captureScrollTop, restoreScrollRatio, restoreScrollTop } from './scrollRestore';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { codeDarkTheme, codeLightTheme } from './codeTheme';
 import { buildLanguageExtensions } from './codeLanguage';
@@ -294,6 +294,16 @@ function restoreScroll(top: number): void {
   restoreScrollTop(() => view?.scrollDOM ?? null, top);
 }
 
+/* 跨会话阅读位置（功能组3-13，坑13）：比例口径的存取——重开文档时窗口大小、
+ * 分栏状态、字号都可能已变，像素存档必然错位，比例在任意布局下都对得上同一相对位置 */
+function captureReadingRatio(): number {
+  return captureScrollRatio(() => view?.scrollDOM ?? null);
+}
+
+function restoreReadingRatio(ratio: number): void {
+  restoreScrollRatio(() => view?.scrollDOM ?? null, ratio);
+}
+
 /** 换文档后回顶：restoreScrollTop 对 0 明确跳过（0 不算有效存档），这里直接写 */
 function scrollToTop(): void {
   const host = view?.scrollDOM;
@@ -317,6 +327,7 @@ function readingProgress(): number {
 defineExpose({
   scrollToLine, insert, copyScopeText, highlight, clearHighlight, getSelectionRange,
   replaceRange, replaceDocText, captureScroll, restoreScroll,
+  captureReadingRatio, restoreReadingRatio,
   scrollToTop, smoothBackToTop, readingProgress,
 });
 

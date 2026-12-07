@@ -74,6 +74,17 @@ export interface CommonEngineHandle {
    * 滚动位置会被浏览器清零），故内部自带重试，调用方 fire-and-forget。
    */
   restoreScroll?(top: number): void;
+  /**
+   * 取跨会话阅读位置的滚动比例 0~1（阅读位置记忆，功能组3-13，坑13）。
+   * 无滚动宿主或内容不足一屏返回 0，调用方据此跳过记录（0 不是有效存档）。
+   */
+  captureReadingRatio?(): number;
+  /**
+   * 按比例恢复阅读位置（重开文档回到上次读到的位置）。与 restoreScroll 同源的
+   * 逐帧重试，但每帧按当前布局重算像素目标（窗口/字号已变也能对位），且同样受
+   * 显式定位（搜索跳转、大纲跳转）作废。调用方 fire-and-forget。
+   */
+  restoreReadingRatio?(ratio: number): void;
   /** 回到文档顶部（换文档时用：restoreScroll(0) 按「0 不是有效存档」被刻意跳过） */
   scrollToTop?(): void;
   /** 带缓动的回到顶部（码猫双击/右键菜单用；BackTop 浮标走引擎内部同一套缓动） */
