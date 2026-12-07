@@ -1,5 +1,6 @@
 /**
- * 标签栏（TabBar.vue）语言包：右键菜单、tooltip、重命名对话框、toast 文案。
+ * 标签栏（TabBar.vue）语言包：右键菜单、tooltip、重命名对话框、toast 文案；
+ * 标签页搜索弹窗（TabSearchModal.vue）的入口按钮与筛选文案也在此段。
  */
 export default {
   zh: {
@@ -21,6 +22,9 @@ export default {
       newNamePlaceholder: '新名称',
       copied: '已复制文件名',
       copyFail: '复制失败',
+      searchTabs: '搜索标签页',
+      searchPlaceholder: '按名称筛选标签…',
+      searchEmpty: '没有匹配的标签',
     },
   },
   en: {
@@ -42,6 +46,9 @@ export default {
       newNamePlaceholder: 'New name',
       copied: 'File name copied',
       copyFail: 'Copy failed',
+      searchTabs: 'Search tabs',
+      searchPlaceholder: 'Filter tabs by name…',
+      searchEmpty: 'No matching tabs',
     },
   },
 };

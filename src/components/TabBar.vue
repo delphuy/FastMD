@@ -11,6 +11,7 @@ import {
   Maximize,
   PenLine,
   RefreshCw,
+  Search,
   Star,
   X,
 } from '@lucide/vue';
@@ -37,6 +38,8 @@ const emit = defineEmits<{
   (e: 'reloaded'): void;
   /** 页面全屏：目标标签可能不是当前标签，激活与全屏的分发都在 Workbench */
   (e: 'fullscreen', id: string): void;
+  /** 唤起标签页搜索弹窗（功能组2-9）：开关在 Workbench 的 showTabSearch */
+  (e: 'search'): void;
 }>();
 
 // ---- 标签栏横向滚动：在该区域滚动鼠标滚轮即可平移标签 ----
@@ -602,6 +605,11 @@ function menuCloseAll() {
       </button>
     </div>
 
+    <!-- 标签页搜索入口（功能组2-9）：sticky 钉在标签栏可视右缘，标签横向滚动时按钮固定不动 -->
+    <button class="search-btn" v-tip="t('tabbar.searchTabs')" :aria-label="t('tabbar.searchTabs')" @click="emit('search')">
+      <Search class="s-icon" />
+    </button>
+
     <!-- 溢出隐藏标签菜单：锚定第一/最后一个可视标签，点选激活并自动滚动到可视区 -->
     <div
       v-if="ovMenu"
@@ -759,6 +767,28 @@ function menuCloseAll() {
 }
 .close:hover { background: var(--mk-active); color: var(--mk-danger); }
 .x-icon { width: 12px; height: 12px; }
+
+/* ---- 标签页搜索入口（功能组2-9）：sticky 钉在可视右缘，溢出滚动的标签从按钮下面穿过 ---- */
+.search-btn {
+  position: sticky;
+  right: 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--mk-radius);
+  background: var(--mk-panel); /* 与标签栏底色一致：滚走的标签从按钮下穿过时被它遮住 */
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+}
+.search-btn:hover { background: var(--mk-hover); color: var(--mk-fg); }
+.search-btn:focus-visible { outline: 2px solid var(--mk-accent); outline-offset: 1px; }
+.s-icon { width: 13px; height: 13px; }
 
 /* ---- 右键菜单 / 溢出菜单：外观统一走 global.css 的 .mk-menu / .mk-menu-item ----
    这里只留溢出菜单独有的滚动上限与"未激活标签用次级色"两点差异 */

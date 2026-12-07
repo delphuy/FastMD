@@ -32,6 +32,8 @@ const PdfPreview = defineAsyncComponent(() => import('../components/preview/PdfP
 /** Word 反转弹窗同样懒加载：它静态引用 docxToMd / docxPreviewToMh，连带把 mammoth 全家
  *  （mammoth+jszip+xmlbuilder+@xmldom+lop+dingbat ≈260KB min）拖进首屏，而弹窗点开才有用 */
 const WordConvertDialog = defineAsyncComponent(() => import('../components/WordConvertDialog.vue'));
+/** 标签页搜索弹窗（功能组2-9）同样懒加载：仅在点开时挂载，过滤/键盘/激活逻辑全在弹窗内 */
+const TabSearchModal = defineAsyncComponent(() => import('../components/TabSearchModal.vue'));
 import ImagePreview from '../components/preview/ImagePreview.vue';
 import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
@@ -136,6 +138,8 @@ const fileTreeRef = ref<InstanceType<typeof FileTree> | null>(null);
  *  反转产物「转换后打开」的相对路径图片据此解析，不再破图 */
 const activeDocPath = computed(() => tabs.activeTab?.path ?? tabs.activeTab?.draftPath ?? null);
 const showSettings = ref(false);
+/** 标签页搜索弹窗开关（功能组2-9）：TabBar 右端搜索按钮唤起，激活复用 tabsStore.activate */
+const showTabSearch = ref(false);
 /** 设置面板打开时落哪一栏：码猫右键菜单直接进「操作」（码猫分组在那里），其余入口默认外观 */
 type SettingsSection = 'appearance' | 'editor' | 'actions' | 'export' | 'about';
 const settingsSection = ref<SettingsSection>('appearance');
@@ -3077,7 +3081,7 @@ watch(() => editor.mode, (m) => {
         @mousedown="onWsRestoreStart"
       />
       <div class="center">
-        <TabBar ref="tabBarRef" @close="requestCloseTab" @close-batch="requestCloseBatch" @reloaded="flashReloadArea" @fullscreen="onTabFullscreen" />
+        <TabBar ref="tabBarRef" @close="requestCloseTab" @close-batch="requestCloseBatch" @reloaded="flashReloadArea" @fullscreen="onTabFullscreen" @search="showTabSearch = true" />
         <!-- 欢迎页 → 标签内容的切换过渡（2026-10-24）：只给「进标签」这一侧挂动效，
              回欢迎页仍即时切换。进场元素留在正常流里，离场的欢迎页绝对定位淡出，两屏不抢高度 -->
         <div class="center-body">
@@ -3286,6 +3290,9 @@ watch(() => editor.mode, (m) => {
       @replace="onReplace"
     />
     <SettingsDialog v-if="showSettings" :section="settingsSection" @close="showSettings = false" />
+
+    <!-- 标签页搜索弹窗（功能组2-9）：v-if + visible 双绑（WordConvertDialog 同款挂载惯例） -->
+    <TabSearchModal v-if="showTabSearch" :visible="showTabSearch" @close="showTabSearch = false" />
 
     <!-- Word 反转「转换操作页面」（R3/R4，§9.2） -->
     <WordConvertDialog
