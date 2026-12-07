@@ -137,6 +137,28 @@ pub struct FavoriteItem {
     pub alias: Option<String>,
 }
 
+/// 版本历史快照元数据（功能组3-11，坑12）：index.json 里的单条索引。
+/// id 即快照文件名主干（保存时刻的毫秒时间戳，同毫秒碰撞时 +1 递增）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocVersionMeta {
+    pub id: String,
+    pub saved_at_ms: i64,
+    /// 快照字符数（列表展示用）
+    pub char_count: u32,
+    /// 锁定不被上限淘汰（本版仅建模，锁定 UI 不在范围内）
+    #[serde(default)]
+    pub locked: bool,
+}
+
+/// 版本内容（读取单版时返回）：meta 字段平铺 + 正文，前端类型即 DocVersionMeta & { content }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DocVersionContent {
+    #[serde(flatten)]
+    pub meta: DocVersionMeta,
+    pub content: String,
+}
+
 fn default_read_layout() -> String {
     "medium".into()
 }
@@ -269,6 +291,14 @@ fn default_theme_palette_light() -> String {
 /// 暗色配色出厂值：石墨（= v0.1 起的原有暗色，升级零视觉变化）
 fn default_theme_palette_dark() -> String {
     "graphite".into()
+}
+
+fn default_version_history_enabled() -> bool {
+    true
+}
+
+fn default_version_history_max_per_doc() -> u32 {
+    30
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -407,6 +437,13 @@ pub struct AppSettings {
     /// 已经说过的功能小贴士（onceKey），跨文档、跨启动只提示一次
     #[serde(default)]
     pub pet_tips_seen: Vec<String>,
+    /// 版本历史开关（坑12）：保存时留存快照；关掉后前端钩子短路，不再新增版本
+    #[serde(default = "default_version_history_enabled")]
+    pub version_history_enabled: bool,
+    /// 每文档保留的版本上限：保存时淘汰最旧未锁定条目；
+    /// 非法值（0/越界）由 settings_service::save 夹回 5~200
+    #[serde(default = "default_version_history_max_per_doc")]
+    pub version_history_max_per_doc: u32,
 }
 
 impl Default for AppSettings {
@@ -462,6 +499,8 @@ impl Default for AppSettings {
             pet_enabled: default_pet_enabled(),
             pet_tips_level: default_pet_tips_level(),
             pet_tips_seen: Vec::new(),
+            version_history_enabled: default_version_history_enabled(),
+            version_history_max_per_doc: default_version_history_max_per_doc(),
         }
     }
 }

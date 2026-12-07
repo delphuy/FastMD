@@ -1,4 +1,5 @@
 pub mod fs_service;
+pub mod history_service;
 pub mod image_service;
 pub mod office_text;
 pub mod search_cache;

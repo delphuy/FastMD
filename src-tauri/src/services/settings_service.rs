@@ -87,6 +87,8 @@ pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     settings.preview_bar_bottom = settings.preview_bar_bottom.clamp(4.0, 2000.0);
     // 收藏文件：空路径条目丢弃（留着点开只会报错，还占收藏位）
     settings.favorite_files = sanitize_favorite_files(settings.favorite_files);
+    // 版本历史上限夹进滑块同区间（5~200）：手改 settings.json 写 0 会让每次保存都清光历史
+    settings.version_history_max_per_doc = settings.version_history_max_per_doc.clamp(5, 200);
     let json = serde_json::to_vec_pretty(&settings)
         .map_err(|e| AppError::Internal(format!("设置序列化失败: {e}")))?;
     crate::services::fs_service::write_atomic(&path, &json)?;
@@ -111,6 +113,27 @@ mod tests {
         assert_eq!(s.editor_engine, "markdown");
         assert_eq!(s.outline_style, "fresh");
         assert!(s.recent_files.is_empty());
+        assert!(s.version_history_enabled, "版本历史出厂默认开启");
+        assert_eq!(s.version_history_max_per_doc, 30, "每文档版本上限出厂默认 30");
+    }
+
+    /// 老配置文件（升级前写的）没有 version_history_* 键：必须落到出厂默认，
+    /// 而不是反序列化失败把整份设置丢回默认值；新配置 camelCase 存回读出
+    #[test]
+    fn version_history_keys_roundtrip_camel_case() {
+        let s: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(s.version_history_enabled);
+        assert_eq!(s.version_history_max_per_doc, 30);
+
+        let s: AppSettings = serde_json::from_str(
+            r#"{"versionHistoryEnabled":false,"versionHistoryMaxPerDoc":120}"#,
+        )
+        .unwrap();
+        assert!(!s.version_history_enabled);
+        assert_eq!(s.version_history_max_per_doc, 120);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"versionHistoryEnabled\":false"));
+        assert!(json.contains("\"versionHistoryMaxPerDoc\":120"));
     }
 
     /// 老配置文件（升级前写的）没有 outline_style 这个键：必须落到出厂默认，

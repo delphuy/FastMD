@@ -55,6 +55,8 @@ export default {
       saveTip: '保存 (Ctrl+S)',
       saveAs: '另存为',
       saveAsTip: '另存为',
+      history: '版本历史',
+      historyTip: '查看当前文档的历史版本，可比较差异并一键恢复',
       viewMode: '视图模式',
       searchTip: '全局搜索 (Ctrl+P)',
       // 文件菜单内的导出/打印/转换分组
@@ -137,6 +139,8 @@ export default {
       saveTip: 'Save (Ctrl+S)',
       saveAs: 'Save as',
       saveAsTip: 'Save as',
+      history: 'Version history',
+      historyTip: 'Browse saved versions of this document, compare and restore',
       viewMode: 'View mode',
       searchTip: 'Global search (Ctrl+P)',
       // Export / print / convert groups inside the File menu

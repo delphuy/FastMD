@@ -239,6 +239,12 @@ pub fn run() -> tauri::Result<()> {
             // 会话快照（标签页 + 未保存草稿，更新重启/崩溃恢复）
             commands::session_cmd::get_session,
             commands::session_cmd::set_session,
+            // 版本历史（功能组3-11，坑12）：快照存应用内部目录，路径仅作哈希键
+            commands::history_cmd::list_doc_versions,
+            commands::history_cmd::get_doc_version,
+            commands::history_cmd::save_doc_version,
+            commands::history_cmd::delete_doc_version,
+            commands::history_cmd::prune_doc_versions,
         ])
         .build(tauri::generate_context!())?;
 

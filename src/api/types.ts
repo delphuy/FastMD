@@ -33,6 +33,20 @@ export interface SaveResult {
   mtimeMs: number;
 }
 
+/** 版本历史快照元数据（坑12）：与 Rust DocVersionMeta 一一对应，index.json 单条 */
+export interface DocVersionMeta {
+  /** 快照 id：保存时刻的毫秒时间戳字符串（即快照文件名主干） */
+  id: string;
+  savedAtMs: number;
+  /** 快照字符数（列表展示用） */
+  charCount: number;
+  /** 锁定不被上限淘汰（本版仅建模，无锁定 UI） */
+  locked: boolean;
+}
+
+/** 单版完整内容：DocVersionContent（meta 平铺 + 正文） */
+export type DocVersionContent = DocVersionMeta & { content: string };
+
 export interface FileMeta {
   path: string;
   size: number;
@@ -243,6 +257,10 @@ export interface AppSettings {
   petTipsLevel: PetTipsLevel;
   /** 已经说过的功能小贴士（onceKey），跨文档、跨启动只提示一次 */
   petTipsSeen: string[];
+  /** 版本历史开关（坑12）：保存时留存快照；关掉后留存钩子短路，不再新增版本 */
+  versionHistoryEnabled: boolean;
+  /** 每文档保留的版本上限（5~200，后端 save 时夹紧）：超限淘汰最旧未锁定条目 */
+  versionHistoryMaxPerDoc: number;
 }
 
 /** 码猫提示话量三档（设置-码猫；与 petStore 的限流间隔一一对应） */
@@ -315,4 +333,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   petEnabled: true,
   petTipsLevel: 'normal',
   petTipsSeen: [],
+  versionHistoryEnabled: true,
+  versionHistoryMaxPerDoc: 30,
 };

@@ -289,7 +289,7 @@ const active = ref<SectionId>(props.section ?? 'appearance');
 /** 设置页副描述默认收起：点标题旁的信息图标展开，再点收起（全局同时只开一条） */
 type HintKey =
   | 'switch' | 'dialog' | 'shortcuts' | 'back-top'
-  | 'engine' | 'auto-save' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'typewriter' | 'line-numbers'
+  | 'engine' | 'auto-save' | 'version-history' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'typewriter' | 'line-numbers'
   | 'font-family' | 'font-size' | 'export-font' | 'export-image'
   | 'theme-palette' | 'preview-theme' | 'read-layout' | 'outline' | 'welcome'
   | 'file-tree-meta' | 'tree-width' | 'pet'
@@ -553,6 +553,29 @@ onBeforeUnmount(onDragEnd);
                 type="range" min="300" max="3000" step="100"
                 :value="settings.settings.autoSaveDelayMs"
                 @change="patch({ autoSaveDelayMs: Number(($event.target as HTMLInputElement).value) })"
+              />
+            </div>
+            <div class="row">
+              <span class="row-label">
+                {{ t('settings.versionHistory') }}
+                <SettingsHintIcon target="version-history" :open="openHint === 'version-history'" @toggle="toggleHint('version-history')" />
+              </span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="settings.settings.versionHistoryEnabled"
+                  @change="patch({ versionHistoryEnabled: ($event.target as HTMLInputElement).checked })"
+                />
+                <span class="track" />
+              </label>
+            </div>
+            <div v-if="openHint === 'version-history'" id="hint-version-history" class="sec-note">{{ t('settings.versionHistoryHint') }}</div>
+            <div class="row" v-if="settings.settings.versionHistoryEnabled">
+              <label>{{ t('settings.versionHistoryMax', { n: settings.settings.versionHistoryMaxPerDoc }) }}</label>
+              <input
+                type="range" min="5" max="200" step="5"
+                :value="settings.settings.versionHistoryMaxPerDoc"
+                @change="patch({ versionHistoryMaxPerDoc: Number(($event.target as HTMLInputElement).value) })"
               />
             </div>
             <div class="row">

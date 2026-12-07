@@ -35,6 +35,9 @@ const PdfPreview = defineAsyncComponent(() => import('../components/preview/PdfP
 const WordConvertDialog = defineAsyncComponent(() => import('../components/WordConvertDialog.vue'));
 /** 标签页搜索弹窗（功能组2-9）同样懒加载：仅在点开时挂载，过滤/键盘/激活逻辑全在弹窗内 */
 const TabSearchModal = defineAsyncComponent(() => import('../components/TabSearchModal.vue'));
+/** 版本历史弹窗（功能组3-11）懒加载：点开才挂载；列表/比较/删除全在弹窗内，
+ *  恢复动作上抛给本组件走保存流水线 */
+const VersionHistoryDialog = defineAsyncComponent(() => import('../components/VersionHistoryDialog.vue'));
 import ImagePreview from '../components/preview/ImagePreview.vue';
 import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
@@ -55,6 +58,7 @@ import {
   startSessionSnapshot,
   flushSessionSnapshot,
 } from '../utils/sessionSnapshot';
+import { listDocVersions, getDocVersion, saveDocVersion } from '../api/historyApi';
 import type { OutlineItem } from '../stores/editorStore';
 
 import { useSettingsStore } from '../stores/settingsStore';
@@ -1033,6 +1037,8 @@ async function saveActive(): Promise<void> {
     // 只有「目标编码表示不了正文」（如 GBK 里写 emoji）才由后端拒绝并说明原因
     await writeFileAtomic(tab.path, tab.content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
     tabs.markSaved(tab.id, tab.content);
+    // 版本留档（坑12）：手动保存的实质变更留一版；留档失败不阻塞保存主流程
+    void retainVersion(tab.id, tab.path, tab.content, true);
     pet.notifySaved(false);
     editor.showToast(t('workbench.toast.saved', { name: baseName(tab.path) }), 'success');
   } catch (err) {
@@ -1103,6 +1109,69 @@ async function saveActiveAs(): Promise<string | null> {
   return null;
 }
 
+// ---------- 版本历史留存（功能组3-11，坑12） ----------
+/** 弹窗开关（v-if 懒挂载，WordConvertDialog 同款惯例） */
+const historyVisible = ref(false);
+/** 工具栏入口可用：活动标签是已落盘的文本类（未保存/预览标签无历史语义） */
+const historyAvailable = computed(() => {
+  const tab = tabs.activeTab;
+  return !!tab?.path && !tabs.activeIsPreview;
+});
+/** 各标签上一次留存的锚点（内容 + 时间）：让保存路径不必每次查后端列表 */
+const lastRetain = new Map<string, { content: string; at: number }>();
+
+/** 自动保存留档闸门（坑12）：距上版 ≥5 分钟 或 改动量 ≥300 字符才留一版 */
+function autoRetainDue(anchorContent: string, anchorAt: number, content: string): boolean {
+  return Date.now() - anchorAt >= 5 * 60_000 || Math.abs(content.length - anchorContent.length) >= 300;
+}
+
+/** 首次留档前兜底：拉最新留存版比对，套同一闸门语义（无锚点时每标签至多一次 IPC 往返） */
+async function firstRetainDue(path: string, content: string): Promise<boolean> {
+  const metas = await listDocVersions(path);
+  if (!metas.length) return content.length > 0; // 空文档不留版（后端同样拒收空内容）
+  const newest = await getDocVersion(path, metas[0].id);
+  return autoRetainDue(newest.content, newest.savedAtMs, content);
+}
+
+/** 留存判定（坑12）：手动保存有实质变更就留；自动保存过闸门才留。
+ *  开关关闭即整段短路（不再新增留档）；留档失败一律静默——历史是旁路能力，绝不阻塞保存 */
+async function retainVersion(id: string, path: string, content: string, manual: boolean): Promise<void> {
+  if (!settings.settings.versionHistoryEnabled) return;
+  try {
+    // 顺带清理已关闭标签的锚点：锚点持有整篇内容，不清会随会话累积
+    if (lastRetain.size > 8) {
+      const live = new Set(tabs.tabs.map((x) => x.id));
+      for (const k of lastRetain.keys()) if (!live.has(k)) lastRetain.delete(k);
+    }
+    const anchor = lastRetain.get(id);
+    if (manual) {
+      if (anchor && anchor.content === content) return; // 与上版无实质变更
+    } else if (anchor ? !autoRetainDue(anchor.content, anchor.at, content) : !(await firstRetainDue(path, content))) {
+      return;
+    }
+    await saveDocVersion(path, content);
+    lastRetain.set(id, { content, at: Date.now() });
+  } catch {
+    // 留档失败不声张：保存主流程已成功，历史缺一版不构成用户可见故障
+  }
+}
+
+/** 一键恢复（坑12）：恢复前必先把当前内容快照成新版——无条件执行，不受
+ *  versionHistoryEnabled 约束（恢复是显式动作，快照是它的撤销退路）。
+ *  随后按常规 markDirty → saveActive 走保存流水线：编码/BOM 语义与留档钩子照常生效 */
+async function onHistoryRestore(content: string): Promise<void> {
+  const tab = tabs.activeTab;
+  if (!tab?.path) return;
+  try {
+    await saveDocVersion(tab.path, tab.content);
+  } catch {
+    // 快照失败不拦截恢复：恢复是主诉求，用户仍可从更早版本找回
+  }
+  tabs.markDirty(tab.id, content);
+  await saveActive();
+  editor.showToast(t('workbench.toast.historyRestored'), 'success');
+}
+
 // 自动保存（P1-9）：内容停顿后落盘
 /** 本次编辑周期内已提示过写盘失败的 tab id：文件被锁/只读/被删时每次停顿都会失败，
  *  不记重会每 1s 弹一次 toast 刷屏（P1-12）。内容再变化（新编辑周期）或保存成功后重置 */
@@ -1116,6 +1185,7 @@ const autoSaveTick = debounce(
       try {
         await writeFileAtomic(tab.path as string, content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
         tabs.markSaved(id, content);
+        void retainVersion(id, tab.path as string, content, false);
         autoSaveFailed.delete(id); // 保存成功：重置，下次失败可再次提示
         pet.notifySaved(true);
         editor.showToast(t('workbench.toast.autoSaved', { name: baseName(tab.path as string) }), 'info');
@@ -3202,6 +3272,7 @@ watch(() => editor.mode, (m) => {
       :typewritable="typewritable"
       :read-locked="!!tabs.activeTab?.readLocked"
       :read-lockable="readLockable"
+      :history-available="historyAvailable"
       :exportable="canExportHtml"
       :printable="canPrintPdf"
       :exporting="exportingWord"
@@ -3216,6 +3287,7 @@ watch(() => editor.mode, (m) => {
       @new-code="newCodeFile"
       @save="saveActive"
       @save-as="saveActiveAs"
+      @history="historyVisible = true"
       @set-mode="setMode"
       @toggle-read-lock="toggleReadLock"
       @toggle-theme="toggleTheme"
@@ -3480,6 +3552,15 @@ watch(() => editor.mode, (m) => {
       :source-path="tabs.activeTab?.kind === 'docx' ? (tabs.activeTab.path ?? '') : ''"
       :target="wordConvert.target"
       @close="wordConvert.visible = false"
+    />
+
+    <!-- 版本历史（功能组3-11）：v-if + visible 双绑；恢复动作上抛走保存流水线 -->
+    <VersionHistoryDialog
+      v-if="historyVisible"
+      :visible="historyVisible"
+      :path="tabs.activeTab?.path ?? ''"
+      @close="historyVisible = false"
+      @restore="onHistoryRestore"
     />
 
     <!-- 关闭确认（单标签 / 批量关闭 / 关窗口 三态共用） -->

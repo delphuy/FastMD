@@ -7,7 +7,7 @@ import {
   Pencil, Columns2, BookOpen,   Search, FileCode2, Printer,
   Sun, Moon, Settings, Minus, Plus, Download, Lock,
   PanelLeftOpen, PanelLeftClose,
-  FileText, ArrowRightLeft, FileType, ImageDown,
+  FileText, ArrowRightLeft, FileType, ImageDown, History,
   Minus as WinMin, Square, Copy, X,
 } from '@lucide/vue';
 
@@ -50,6 +50,8 @@ const props = defineProps<{
   readLocked?: boolean;
   /** 锁定阅读开关可用（有活动标签且非只读预览）：false 时快捷开关置灰（预览标签无编辑语义） */
   readLockable?: boolean;
+  /** 版本历史可用于当前标签（已落盘的文本类文档）：false 时入口按钮置灰（未保存/预览标签无历史语义） */
+  historyAvailable?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -64,6 +66,7 @@ const emit = defineEmits<{
   (e: 'new-code'): void;
   (e: 'save'): void;
   (e: 'save-as'): void;
+  (e: 'history'): void;
   (e: 'set-mode', m: EditorMode): void;
   (e: 'toggle-theme'): void;
   (e: 'font', delta: number): void;
@@ -642,6 +645,15 @@ function onDocKeydown(e: KeyboardEvent) {
     <button class="tb-btn tb-btn--text tb-save-as" :disabled="!hasActive" @click="emit('save-as')" v-tip="t('toolbar.saveAsTip')">
       <SaveAll class="icon" />
       <span class="label">{{ t('toolbar.saveAs') }}</span>
+    </button>
+    <button
+      class="tb-btn tb-btn--icon"
+      :disabled="!historyAvailable"
+      :aria-label="t('toolbar.history')"
+      v-tip="t('toolbar.historyTip')"
+      @click="emit('history')"
+    >
+      <History class="icon" />
     </button>
 
     <div class="divider" :class="{ 'divider-hide': !segInFlow }" />

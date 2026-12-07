@@ -80,6 +80,10 @@ export default {
       autoSave: '自动保存',
       autoSaveHint: '内容停顿后自动落盘',
       autoSaveDelay: '自动保存延迟（{n}ms）',
+      versionHistory: '版本历史',
+      versionHistoryHint:
+        '保存时自动留存历史版本，任意两版可比较差异，可一键恢复；关闭后不再新增留存（已有版本仍可查看）',
+      versionHistoryMax: '每份文档最多保留（{n} 版）',
       scrollSync: '滚动同步',
       scrollSyncHint: '编辑 / 分栏视图两侧滚动跟随',
       showToolbar: '显示功能栏',
@@ -273,6 +277,10 @@ export default {
       autoSave: 'Auto save',
       autoSaveHint: 'Save automatically after typing pauses',
       autoSaveDelay: 'Auto save delay ({n}ms)',
+      versionHistory: 'Version history',
+      versionHistoryHint:
+        'Keep a snapshot on save so any two versions can be compared and restored in one click; turning this off stops new snapshots (existing ones stay viewable)',
+      versionHistoryMax: 'Keep per document ({n} versions)',
       scrollSync: 'Scroll sync',
       scrollSyncHint: 'Keep both panes scrolling together in Edit / Split view',
       showToolbar: 'Show toolbar',

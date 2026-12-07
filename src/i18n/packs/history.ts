@@ -1,0 +1,53 @@
+/**
+ * 版本历史弹窗（VersionHistoryDialog.vue）文案。
+ */
+export default {
+  zh: {
+    history: {
+      title: '版本历史',
+      empty: '还没有历史版本',
+      emptyHint: '保存文档时会自动留存版本；间隔较久或改动较大时才新增留档',
+      loadFailed: '历史版本加载失败',
+      selectHint: '点选任意两个版本即可比较差异',
+      charsUnit: '{n} 字',
+      locked: '已锁定',
+      restore: '恢复',
+      restoreArmed: '确认恢复',
+      restoreFailed: '恢复失败',
+      delete: '删除',
+      deleteArmed: '确认删除',
+      deleteFailed: '删除失败',
+      diffTitle: '版本差异',
+      diffSame: '两个版本内容完全相同',
+      diffEmpty: '点选两个版本后，这里显示逐行差异',
+      diffOld: '旧版',
+      diffNew: '新版',
+      diffAdded: '新增 {n} 行',
+      diffRemoved: '删除 {n} 行',
+    },
+  },
+  en: {
+    history: {
+      title: 'Version history',
+      empty: 'No saved versions yet',
+      emptyHint: 'Versions are kept automatically on save; a new one lands after a longer gap or a bigger edit',
+      loadFailed: 'Failed to load version history',
+      selectHint: 'Pick any two versions to compare them',
+      charsUnit: '{n} chars',
+      locked: 'Locked',
+      restore: 'Restore',
+      restoreArmed: 'Confirm restore',
+      restoreFailed: 'Restore failed',
+      delete: 'Delete',
+      deleteArmed: 'Confirm delete',
+      deleteFailed: 'Delete failed',
+      diffTitle: 'Version diff',
+      diffSame: 'The two versions are identical',
+      diffEmpty: 'Pick two versions to see a line-by-line diff here',
+      diffOld: 'Old',
+      diffNew: 'New',
+      diffAdded: '+{n} lines',
+      diffRemoved: '-{n} lines',
+    },
+  },
+};
