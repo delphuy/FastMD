@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import type { EditorMode } from '../api/types';
 import { countChars } from '../utils/common';
-import { extractOutline } from '../utils/outline';
+import { collapsibleOutlineLines, extractOutline } from '../utils/outline';
 
 export interface OutlineItem {
   index: number;
@@ -27,7 +27,8 @@ export function extractHtmlOutline(html: string): OutlineItem[] {
   return items;
 }
 
-export const useEditorStore = defineStore('editor', {  state: () => ({
+export const useEditorStore = defineStore('editor', {
+  state: () => ({
     mode: 'split' as EditorMode,
     outline: [] as OutlineItem[],
     /** 当前阅读位置对应的标题序号（-1 = 未定位）。滚动联动写入，大纲面板与右缘浮标共用 */
@@ -48,6 +49,10 @@ export const useEditorStore = defineStore('editor', {  state: () => ({
     readLocked: false,
     /** 全局轻提示 */
     toast: { seq: 0, text: '', kind: 'info' as 'info' | 'error' | 'success' },
+    /** 大纲树折叠的标题行号集合（功能组2-8 标题折叠）。内存级状态：不进 settings.json，
+     *  切文档/关标签即清空；只驱动大纲面板与右缘浮标的树形收拢，与正文折叠不深同步
+     *  （正文侧 CM/预览折叠各自管理，见 cmHeadingFold.ts / previewHeadingFold.ts） */
+    collapsedHeadings: new Set<number>(),
   }),
   actions: {
     setMode(m: EditorMode) {
@@ -74,6 +79,19 @@ export const useEditorStore = defineStore('editor', {  state: () => ({
     setCursor(line: number, col: number) {
       this.cursorLine = line;
       this.cursorCol = col;
+    },
+    /** 折叠/展开大纲树单个标题（行号口径与 OutlineItem.line 一致） */
+    toggleHeadingCollapsed(line: number) {
+      if (this.collapsedHeadings.has(line)) this.collapsedHeadings.delete(line);
+      else this.collapsedHeadings.add(line);
+    },
+    /** 全部折叠：收拢所有「有子标题」的节点（叶子节点折了也无可见变化，不进集合） */
+    collapseAllHeadings() {
+      this.collapsedHeadings = new Set(collapsibleOutlineLines(this.outline));
+    },
+    /** 全部展开：清空折叠集合（大纲按钮「全部展开」与切文档/关标签的复位都走这里） */
+    expandAllHeadings() {
+      this.collapsedHeadings = new Set();
     },
     showToast(text: string, kind: 'info' | 'error' | 'success' = 'info') {
       this.toast = { seq: this.toast.seq + 1, text, kind };

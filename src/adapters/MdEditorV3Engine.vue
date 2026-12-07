@@ -30,6 +30,13 @@ import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable 
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
 import { setFocusMode, setFocusScope } from './cmFocusLine';
 import { setTypewriterMode } from './cmTypewriter';
+import { foldAllHeadingsInCm, unfoldAllHeadingsInCm, type HeadingFoldView } from './cmHeadingFold';
+import {
+  decoratePreviewFoldButtons,
+  foldAllPreviewHeadings,
+  handlePreviewFoldClick,
+  unfoldAllPreviewHeadings,
+} from '../utils/previewHeadingFold';
 import {
   applyParagraphDuplicate,
   applyParagraphMove,
@@ -370,6 +377,13 @@ let outlineTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
   () => props.modelValue,
   (v) => {
+    // 标题折叠清场（功能组2-8）：本 watcher 注册先于内核内部的整档替换 watcher（父先于子），
+    // 在文档被整档替换前展开全部折叠区间——foldState 会把旧区间错位映射进新文档，
+    // 必须在替换发生前清；v 与当前文档相同（本引擎回写产生的 echo）时跳过，不误清刚折好的状态。
+    // CmTableView 为省字段收窄、缺整份 EditorState，折叠句柄要真 state（foldable /
+    // foldedRanges），按 HeadingFoldView 双跳断言——真实对象天然满足，先例同段落操作。
+    const tv = getTableView() as unknown as HeadingFoldView | null;
+    if (tv && v !== tv.state.doc.toString()) unfoldAllHeadingsInCm(tv);
     if (outlineTimer) clearTimeout(outlineTimer);
     outlineTimer = setTimeout(() => {
       emit('outline', extractOutline(v));
@@ -1497,6 +1511,34 @@ function getContentWidth(): number {
   return Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
 }
 
+// ---- 标题折叠（功能组2-8）：编辑/分栏态折叠 CM 源码区间，阅读态（无 CM 实例）折叠预览 DOM ----
+// 分栏态只折左栏源码，右栏预览不跟随：预览每次重渲染都整块重建 DOM，逐次重放折叠态
+// 成本高且易闪动，规格允许砍掉深同步。
+// TODO: [需要人工确认] - 原因：分栏/编辑态「单标题折叠 → 预览实时联动」需要拦截每次
+// on-html-changed 重渲染并按行号重放折叠态，当前仅两端按钮（全折/全展）与大纲树联动对齐。
+// getTableView 拿到的就是真实 EditorView：既有 CmTableView 为省字段没声明整份
+// EditorState（foldable / foldedRanges 需要），按 HeadingFoldView 断言（运行时安全）。
+function foldAllHeadings(level?: number): void {
+  const tv = getTableView() as unknown as HeadingFoldView | null;
+  if (tv) {
+    foldAllHeadingsInCm(tv, level);
+    return;
+  }
+  const root = readBlocksParent() ?? previewBlocksParent();
+  if (root) foldAllPreviewHeadings(root, level);
+}
+
+/** 全部展开：CM 折叠区间与阅读态 DOM 隐藏态按当前形态择一清空（两态互斥，不重叠） */
+function unfoldAllHeadings(): void {
+  const tv = getTableView() as unknown as HeadingFoldView | null;
+  if (tv) {
+    unfoldAllHeadingsInCm(tv);
+    return;
+  }
+  const root = readBlocksParent() ?? previewBlocksParent();
+  if (root) unfoldAllPreviewHeadings(root);
+}
+
 defineExpose({
   scrollToLine,
   insert,
@@ -1526,6 +1568,8 @@ defineExpose({
   readingProgress,
   getContentWidth,
   activeHeadingIndex,
+  foldAllHeadings,
+  unfoldAllHeadings,
 });
 
 // ---- 光标跟踪（状态栏 L:C）：监听原生 selectionchange，经 rAF 节流后从 CM6 state 读取 ----
@@ -1876,6 +1920,15 @@ function onImgError(e: Event) {
 const isTauri = typeof (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined';
 
 function onAnchorClick(e: MouseEvent) {
+  // 标题折叠（功能组2-8）：预览区折叠交互（按钮 / 标题本体）先于链接语义处理，
+  // 命中即整条吃掉；链接与图片不吞，继续走下方既有拦截。工具函数内含 root.contains 守卫，
+  // 编辑态 CM 区点击（不在预览 DOM 内）自然落空返回 false。
+  const foldRoot = readBlocksParent() ?? previewBlocksParent();
+  if (foldRoot && handlePreviewFoldClick(e.target, foldRoot)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   const anchor = (e.target as HTMLElement | null)?.closest?.('a');
   if (!anchor) return;
   const href = anchor.getAttribute('href') ?? '';
@@ -1924,6 +1977,15 @@ function onHtmlChanged(html: string): void {
   if (lastFind) {
     void nextTick(() => applyPreviewMarks(lastFind!.keyword, lastFind!.caseSensitive));
   }
+  // 标题折叠按钮补挂（功能组2-8）：预览重渲染会整块重建 DOM（按钮与隐藏态随之丢失），
+  // 渲染完成后重新装饰；已有按钮的标题跳过，保留其折叠态。导出宿主走独立的
+  // onExportPreviewRendered，不经过这里，导出产物不会带折叠按钮。
+  void nextTick(() => {
+    const readRoot = readBlocksParent();
+    if (readRoot) decoratePreviewFoldButtons(readRoot);
+    const pvRoot = previewBlocksParent();
+    if (pvRoot && pvRoot !== readRoot) decoratePreviewFoldButtons(pvRoot);
+  });
   // 切入阅读态的首帧渲染完成：提前命中位置同步（不等轮询）；后续重渲染触发资源校正
   if (pendingAnchor) locateReadAnchor();
   else scheduleResync();

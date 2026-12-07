@@ -170,6 +170,7 @@ import { focusLineExtension } from './cmFocusLine';
 import { typewriterExtension } from './cmTypewriter';
 import { lineNumberAttrExtension } from './cmLineNumber';
 import { paragraphOpsExtension } from './cmParagraphOps';
+import { headingFoldExtension } from './cmHeadingFold';
 import { isMac } from '../utils/keyHint';
 import { joinRelPath } from '../utils/pathJoin';
 
@@ -449,7 +450,8 @@ export function setupMdRenderer(): void {
       });
     },
     // ---- CM6 扩展注入：文件内查找关键词高亮 + # 标题行装饰 + 专注模式淡出 + 打字机视口居中
-    //      + 段落级操作（行侧悬浮手柄：上移/下移/复制/拖拽，编辑/分栏态） ----
+    //      + 段落级操作（行侧悬浮手柄：上移/下移/复制/拖拽，编辑/分栏态）
+    //      + 标题折叠（foldState + 快捷键；区间由内核 markdown() 的 headerIndent 提供） ----
     codeMirrorExtensions(extensions) {
       return [
         ...extensions,
@@ -459,6 +461,7 @@ export function setupMdRenderer(): void {
         { type: 'mk-typewriter', extension: typewriterExtension },
         { type: 'mk-line-number-attr', extension: lineNumberAttrExtension },
         { type: 'mk-paragraph-ops', extension: paragraphOpsExtension },
+        { type: 'mk-heading-fold', extension: headingFoldExtension },
       ];
     },
   });

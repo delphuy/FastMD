@@ -344,6 +344,9 @@ function onMhOutline(items: OutlineItem[]) {
 watch(
   () => tabs.activeId,
   () => {
+    // 标题折叠（功能组2-8）：collapsedHeadings 记的是行号口径，切标签即对不上新文档——
+    // 切走就清空（内存级状态，不持久化；关标签/回到无标签同样走这里）
+    editor.expandAllHeadings();
     if (!isMhTab.value) return;
     const html = wangEngineRef.value?.getDisplayHtml?.();
     if (html) editor.outline = extractHtmlOutline(html);
@@ -1462,6 +1465,21 @@ function gotoOutline(item: OutlineItem) {
   cancelScrollRestore(); // 显式定位优先：停掉切标签时那次的滚动恢复重试
   engineRef.value?.scrollToLine(item.line, item.index);
   editor.cursorLine = item.line;
+}
+
+// ---------- 标题折叠（功能组2-8） ----------
+/** 仅 Markdown 标签接折叠（.mh/代码标签大纲不挂折叠入口）。
+ *  引擎端折叠正文（编辑/分栏态 CM 区间，阅读态预览 DOM），store 端同步收大纲树：
+ *  两端动作绑在同一颗按钮上，点击即一起动。双可选链：老引擎句柄无此方法也不炸。 */
+function onFoldAllHeadings() {
+  if (!isMdTab.value) return;
+  engineRef.value?.foldAllHeadings?.();
+  editor.collapseAllHeadings();
+}
+function onUnfoldAllHeadings() {
+  if (!isMdTab.value) return;
+  engineRef.value?.unfoldAllHeadings?.();
+  editor.expandAllHeadings();
 }
 
 /** 会话恢复的光标定位。引擎改成异步组件后，挂载那一帧 ref 还是 null（chunk 正在下载），
@@ -3227,9 +3245,22 @@ watch(() => editor.mode, (m) => {
           </Transition>
         </div>
       </div>
-      <OutlinePanel v-if="showOutline && !outlineFresh" @goto="gotoOutline" />
+      <OutlinePanel
+        v-if="showOutline && !outlineFresh"
+        :foldable="isMdTab"
+        @goto="gotoOutline"
+        @fold-all="onFoldAllHeadings"
+        @unfold-all="onUnfoldAllHeadings"
+      />
       <!-- 右缘大纲浮标（自带 Teleport 到 body）：清新档常驻，传统档只在全屏阅读态顶替被盖住的面板 -->
-      <OutlineRail v-if="outlineRailOn" :items="editor.outline" @goto="gotoOutline" />
+      <OutlineRail
+        v-if="outlineRailOn"
+        :items="editor.outline"
+        :foldable="isMdTab"
+        @goto="gotoOutline"
+        @fold-all="onFoldAllHeadings"
+        @unfold-all="onUnfoldAllHeadings"
+      />
     </div>
 
     <StatusBar :mode="editor.mode" @toggle-read-lock="toggleReadLock" />

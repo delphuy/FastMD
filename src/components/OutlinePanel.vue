@@ -1,16 +1,31 @@
 <script setup lang="ts">
 /** 大纲面板：标题列表 + 左缘拖拽调宽（160–460px）；拖到最右隐藏，隐藏后拖边线复原 */
-import { onBeforeUnmount, ref } from 'vue';
-import { ListTree } from '@lucide/vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree } from '@lucide/vue';
 import { useEditorStore, type OutlineItem } from '../stores/editorStore';
+import { collapsibleOutlineLines, filterCollapsedOutline } from '../utils/outline';
 import { useI18n } from '../i18n';
 
 const editor = useEditorStore();
 const { t } = useI18n();
 
+/** 是否提供标题折叠操作（仅 Markdown 页签开启；.mh/代码页签不显示折叠入口） */
+defineProps<{ foldable?: boolean }>();
+
 const emit = defineEmits<{
   (e: 'goto', item: OutlineItem): void;
+  (e: 'foldAll'): void;
+  (e: 'unfoldAll'): void;
 }>();
+
+// ---- 标题折叠（功能组2-8）：树形收起只作用于大纲树本体。collapsedHeadings 为内存级
+//（不进 settings.json，切文档清空，不纠正行号漂移：行号对不上当前大纲的条目自然失效）----
+/** 有子标题的条目行号集合（caret 只在这类条目上出现） */
+const foldableLines = computed(() => new Set(collapsibleOutlineLines(editor.outline)));
+/** 应用收起过滤后的可见列表：祖先被收起的条目整枝隐藏 */
+const visibleOutline = computed(
+  () => filterCollapsedOutline(editor.outline, editor.collapsedHeadings),
+);
 
 // ---- 拖拽调宽 / 拖动隐藏 / 边线复原 ----
 const MIN_W = 160;
@@ -105,10 +120,19 @@ onBeforeUnmount(() => {
       <div class="panel-head">
         <ListTree class="head-icon" />
         <span>{{ t('outline.title') }}</span>
+        <!-- 标题折叠（功能组2-8）：仅 Markdown 页签显示；动作派发给宿主（Workbench 联动引擎） -->
+        <div v-if="foldable" class="head-actions">
+          <button class="head-btn" :title="t('outline.foldAll')" @click="emit('foldAll')">
+            <ChevronsDownUp />
+          </button>
+          <button class="head-btn" :title="t('outline.unfoldAll')" @click="emit('unfoldAll')">
+            <ChevronsUpDown />
+          </button>
+        </div>
       </div>
       <div class="list" v-if="editor.outline.length > 0">
         <button
-          v-for="item in editor.outline"
+          v-for="item in visibleOutline"
           :key="`${item.index}-${item.line}`"
           class="ol-item"
           :class="[`lv${Math.min(item.level, 4)}`, { on: editor.activeHeading === item.index }]"
@@ -116,6 +140,15 @@ onBeforeUnmount(() => {
           :title="t('outline.lineTip', { line: item.line })"
           @click="emit('goto', item)"
         >
+          <!-- 折叠 caret：点击只切大纲树收起态（不触发跳转，stop 阻断行点击） -->
+          <span
+            v-if="foldable && foldableLines.has(item.line)"
+            class="caret"
+            :class="{ shut: editor.collapsedHeadings.has(item.line) }"
+            @click.stop="editor.toggleHeadingCollapsed(item.line)"
+          >
+            <ChevronRight />
+          </span>
           <span class="dot" />
           <span class="text">{{ item.text }}</span>
         </button>
@@ -213,6 +246,23 @@ onBeforeUnmount(() => {
   flex: none;
 }
 .head-icon { width: 13px; height: 13px; }
+/* ---- 标题折叠（功能组2-8）：头部动作按钮 + 行首 caret ---- */
+.head-actions { margin-left: auto; display: flex; gap: 2px; }
+.head-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+  flex: none;
+}
+.head-btn:hover { background: var(--mk-hover); color: var(--mk-fg); }
+.head-btn svg { width: 13px; height: 13px; }
 .list { overflow-y: auto; overflow-x: hidden; flex: 1; padding: 2px 6px 12px; }
 .ol-item {
   display: flex;
@@ -232,6 +282,23 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .ol-item:hover { background: var(--mk-hover); }
+/* 折叠 caret：展开朝下、收起朝右；点击只切树形收起，不改当前阅读位置 */
+.caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: -4px;
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+  transform: rotate(90deg);
+  transition: transform 120ms ease;
+}
+.caret.shut { transform: rotate(0deg); }
+.caret:hover { color: var(--mk-accent); }
+.caret svg { width: 12px; height: 12px; }
 /* 层级标记（二版）：统一 5px 小圆点保持安静，层级区分交给缩进 + 文字排版——
    H1 加粗深色 → H2 中等 → H3 常规 → H4+ 常规弱化；圆点灰阶深浅仅作辅助。
    （一版混搭形状被否：太乱） */

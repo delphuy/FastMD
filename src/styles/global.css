@@ -1157,3 +1157,68 @@ mark.mk-pv-find {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ---- 标题折叠（功能组2-8） ----
+ * ① CM 的「…」折叠占位：内核主题把背景/边线全打成 transparent、文字 #ddd（亮暗两版
+ *    都近乎不可见），且主题经 style-mod 在运行时挂成 (0,2,0)、晚于本文件加载——
+ *    平特异性必输，用 .cm-editor span.cm-foldPlaceholder (0,2,1) 稳压一档。
+ * ② 预览标题折叠按钮 .mk-heading-fold-btn（previewHeadingFold 注入的 span）：
+ *    默认隐身，悬停所属标题或已折叠时常显；箭头用边框画（展开朝下、折叠朝右）。
+ * ③ 折叠区隐藏 .mk-heading-folded：mermaid/SVG 特殊块有自己的 display 声明，
+ *    隐藏态必须拉满优先级压住。 */
+.cm-editor span.cm-foldPlaceholder {
+  margin: 0 2px;
+  padding: 0 6px;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-hover);
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+}
+.cm-editor span.cm-foldPlaceholder:hover {
+  border-color: var(--mk-accent);
+  background: var(--mk-accent-weak);
+  color: var(--mk-accent-fg);
+}
+
+.mk-heading-fold-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.3em;
+  vertical-align: -0.15em;
+  flex: none;
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+/* 悬停所属标题或已折叠时常显（选择器自限：该子元素只存在于预览 DOM） */
+:is(h1, h2, h3, h4, h5, h6):hover > .mk-heading-fold-btn,
+.mk-heading-fold-btn[data-folded='1'] {
+  opacity: 1;
+}
+.mk-heading-fold-btn:hover {
+  color: var(--mk-accent);
+}
+/* 折叠箭头：右+下边框画 V 形，展开态转 45° 朝下，折叠态转 -45° 朝右 */
+.mk-heading-fold-btn::after {
+  content: '';
+  display: block;
+  width: 0.4em;
+  height: 0.4em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 120ms ease;
+}
+.mk-heading-fold-btn[data-folded='1']::after {
+  transform: rotate(-45deg);
+}
+
+/* 折叠区隐藏：特殊块（mermaid/SVG）另有 display 声明，须拉满优先级压住 */
+.mk-heading-folded {
+  display: none !important;
+}

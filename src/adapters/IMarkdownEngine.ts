@@ -138,6 +138,12 @@ export interface MarkdownEngineHandle {
   /** 快速复制段落：在光标所在块下方插入该块副本（中间补一个空行分隔），光标原位不动，
    *  便于连续微调两份内容；同样单事务完成，返回 false = 光标不在任何可定位块内。 */
   duplicateParagraph?(): boolean;
+  /** 标题折叠（功能组2-8）：折叠全部标题区段（可选 level = 只折该层级）。
+   *  编辑/分栏态走 CM6 折叠（cmHeadingFold），阅读态无 CM 实例走预览 DOM 折叠
+   *  （previewHeadingFold）；折叠不持久化，切文档即清场。仅 Markdown 引擎实现。 */
+  foldAllHeadings?(level?: number): void;
+  /** 展开全部标题折叠（CM 折叠区间与阅读态 DOM 隐藏态一并清空）。 */
+  unfoldAllHeadings?(): void;
 }
 
 /** 段落源码浮窗载荷：引擎在渲染区（阅读态 / 分栏预览）捕获段落 hover（约 200ms 延时）后

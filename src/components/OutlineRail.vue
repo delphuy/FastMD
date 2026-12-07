@@ -11,17 +11,29 @@
  * 组件自带 Teleport 到 body + 10105 层级带：必须浮在全屏层之上，
  * 又要在右键菜单（10110）与轻提示（10120）之下。
  */
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { ChevronsDownUp, ChevronsUpDown } from '@lucide/vue';
 import { useI18n } from '../i18n';
 import { useEditorStore, type OutlineItem } from '../stores/editorStore';
+import { filterCollapsedOutline } from '../utils/outline';
 
-const props = defineProps<{ items: OutlineItem[] }>();
-const emit = defineEmits<{ (e: 'goto', item: OutlineItem): void }>();
+/** foldable：是否提供标题折叠操作（仅 Markdown 页签开启） */
+const props = defineProps<{ items: OutlineItem[]; foldable?: boolean }>();
+const emit = defineEmits<{
+  (e: 'goto', item: OutlineItem): void;
+  (e: 'foldAll'): void;
+  (e: 'unfoldAll'): void;
+}>();
 
 const { t } = useI18n();
 const editor = useEditorStore();
 /** 层级压到 1~4 档（与 OutlinePanel 同一口径：H4 及更深归最弱一档） */
 const lv = (n: number) => Math.min(Math.max(n, 1), 4);
+
+/* ---- 标题折叠（功能组2-8）：行集合同样吃 collapsedHeadings 过滤（与大纲面板同一口径）。
+   Rail 不做逐行 caret：收起态是「一列短横线」的设计语言，行内不加第二套交互，
+   折叠/展开只经 ops 行的两个按钮上抛宿主（Workbench 联动引擎与大纲树）。 */
+const visibleItems = computed(() => filterCollapsedOutline(props.items, editor.collapsedHeadings));
 
 /* 滚动联动：正文滚到哪儿，对应那条就选中（序号由 Workbench 统一量测写入 editor.activeHeading）。
    列表比视口长时还要把选中那条滚进视野——只动卡片自己的 scrollTop，
@@ -86,8 +98,17 @@ function pick(item: OutlineItem, e: MouseEvent) {
       @mouseleave="tucked = false"
     >
       <div ref="cardRef" class="rail-card">
+        <!-- 标题折叠 ops 行：收起态（28px 横线带）高度归零，只在展开成窗体时让出来 -->
+        <div v-if="foldable" class="rail-ops">
+          <button class="ops-btn" :title="t('outline.foldAll')" @click="emit('foldAll')">
+            <ChevronsDownUp />
+          </button>
+          <button class="ops-btn" :title="t('outline.unfoldAll')" @click="emit('unfoldAll')">
+            <ChevronsUpDown />
+          </button>
+        </div>
         <button
-          v-for="it in items"
+          v-for="it in visibleItems"
           :key="it.index"
           class="rail-row"
           :data-idx="it.index"
@@ -249,6 +270,41 @@ function pick(item: OutlineItem, e: MouseEvent) {
   width: 22px;
 }
 
+/* ---- 标题折叠（功能组2-8）：ops 行。收起态高度 0 不占位（横线带保持纯线条），
+       展开成窗体时才撑开让出两个小按钮（与 rail-text 同一套显隐节奏） ---- */
+.rail-ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  flex: none;
+  padding: 0 4px 4px;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: max-height 200ms var(--rail-ease), opacity 140ms ease 60ms;
+}
+.mk-rail:hover .rail-ops,
+.mk-rail:focus-within .rail-ops,
+.mk-rail.open .rail-ops {
+  max-height: 30px;
+  opacity: 1;
+}
+.ops-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+  flex: none;
+}
+.ops-btn:hover { background: var(--mk-hover); color: var(--mk-fg); }
+.ops-btn svg { width: 13px; height: 13px; }
+
 /* ---- 点过一条之后自己缩回去：放在 hover 之后（同特异性，后者胜出），
        且收得比展开慢一档，看着像「用完自己收起来」而不是被抽走 ---- */
 .mk-rail.tucked .rail-card {
@@ -264,6 +320,12 @@ function pick(item: OutlineItem, e: MouseEvent) {
   transition-duration: 460ms;
 }
 .mk-rail.tucked .rail-text {
+  opacity: 0;
+  transition-delay: 0s;
+}
+/* tucked 同样把 ops 行收归零（同特异性，源序在 hover 展开规则之后胜出） */
+.mk-rail.tucked .rail-ops {
+  max-height: 0;
   opacity: 0;
   transition-delay: 0s;
 }
