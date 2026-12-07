@@ -3043,6 +3043,7 @@ watch(() => editor.mode, (m) => {
         @open-file="openFileFromTree"
         @open-file-dbl="openFileFromTreeDbl"
         @open-file-edit="openFileInEditMode"
+        @open-favorite="openFilePath"
         @hide="sidebarVisible = false"
         @switch-workspace="switchWorkspace"
         @open-workspace="openWorkspace"

@@ -11,11 +11,13 @@ import {
   Maximize,
   PenLine,
   RefreshCw,
+  Star,
   X,
 } from '@lucide/vue';
 import { isPreviewKind, useTabsStore, type DocumentTab } from '../stores/tabsStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useEditorStore } from '../stores/editorStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { useCtxMenu } from '../composables/useCtxMenu';
 import { hideDragGhost, moveDragGhost, showDragGhost } from '../utils/dragGhost';
 import AppDialog from './AppDialog.vue';
@@ -24,6 +26,7 @@ import { useI18n } from '../i18n';
 const tabs = useTabsStore();
 const ws = useWorkspaceStore();
 const editor = useEditorStore();
+const settings = useSettingsStore();
 const { t } = useI18n();
 
 const emit = defineEmits<{
@@ -410,6 +413,26 @@ const ctxIsPreview = computed(() => {
   return tab ? isPreviewKind(tab.kind) : true;
 });
 
+/** 右键目标是否已在收藏里：决定菜单显示「加入收藏」还是「移出收藏」 */
+const ctxIsFavorite = computed(() =>
+  ctxTabPath.value
+    ? settings.settings.favoriteFiles.some((f) => f.path === ctxTabPath.value)
+    : false,
+);
+
+/** 加入/移出收藏：数据存在设置里（与工作区无关，跨工作区可见），按路径全等判重 */
+function menuToggleFavorite() {
+  const path = ctxTabPath.value;
+  if (!path) return;
+  const cur = settings.settings.favoriteFiles;
+  const exists = cur.some((f) => f.path === path);
+  const next = exists
+    ? cur.filter((f) => f.path !== path)
+    : [{ path, addedAtMs: Date.now() }, ...cur];
+  settings.update({ favoriteFiles: next });
+  editor.showToast(t(exists ? 'filetree.favorites.removed' : 'filetree.favorites.added'), 'success');
+}
+
 function menuFullscreen() {
   if (ctxTabId.value) emit('fullscreen', ctxTabId.value);
 }
@@ -608,6 +631,9 @@ function menuCloseAll() {
       </button>
       <button class="mk-menu-item" :disabled="!ctxTabPath" @click="menuRename">
         <PenLine class="mk-menu-ico" /><span>{{ t('tabbar.renameTitle') }}</span><kbd class="mk-menu-key">F2</kbd>
+      </button>
+      <button class="mk-menu-item" :disabled="!ctxTabPath" @click="menuToggleFavorite">
+        <Star class="mk-menu-ico" /><span>{{ t(ctxIsFavorite ? 'filetree.favorites.remove' : 'filetree.favorites.add') }}</span>
       </button>
       <div class="mk-menu-sep" />
       <button class="mk-menu-item" :disabled="!ctxTabPath" @click="menuReload">

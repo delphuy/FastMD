@@ -96,6 +96,15 @@ export interface RecentFile {
   openedAtMs: number;
 }
 
+/** 收藏文件（跨工作区直达）：存于设置而非工作区，切换/关闭工作区后依旧可见 */
+export interface FavoriteItem {
+  path: string;
+  /** 加入收藏的时间戳（ms）：列表按它新→旧排序 */
+  addedAtMs: number;
+  /** 显示别名（可选）：有值时优先于文件名展示 */
+  alias?: string;
+}
+
 /** 解析后的模式（明/暗）：驱动 `data-theme`，全应用「是否暗色」的唯一判据 */
 export type ThemeKind = 'light' | 'dark';
 /** 模式偏好：system = 跟随系统（仅切模式，配色各模式下各自保留）；light/dark = 手动锁定 */
@@ -148,6 +157,8 @@ export interface AppSettings {
   /** 历史工作区（最近在前，去重，上限 10）：点击树根目录名可切换 */
   recentWorkspaces: string[];
   recentFiles: RecentFile[];
+  /** 收藏文件：与工作区无关（跨工作区可见），侧栏收藏区直达 */
+  favoriteFiles: FavoriteItem[];
   language: string;
   previewTheme: string;
   /** 内容版式（编辑/分栏/阅读通用）：窄 760 / 中 1020（默认）/ 宽 1320 / 自适应铺满 */
@@ -266,6 +277,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastWorkspace: null,
   recentWorkspaces: [],
   recentFiles: [],
+  favoriteFiles: [],
   language: 'zh-CN',
   previewTheme: 'default',
   readLayout: 'medium',

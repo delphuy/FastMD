@@ -70,8 +70,8 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// 恢复上次会话的目录授权：上次工作区 + 最近文件所在目录。
-/// 没有这一步，重启后点"最近文件"会被白名单拒绝（PERMISSION_DENIED），
+/// 恢复上次会话的目录授权：上次工作区 + 最近文件与收藏文件所在目录。
+/// 没有这一步，重启后点"最近文件/收藏"会被白名单拒绝（PERMISSION_DENIED），
 /// 等于用安全缺口换功能性回退。
 ///
 /// ★ 整包跑在后台线程（启动提速 P2）：`grant_root` 内的 `canonicalize()` 对失效网络盘、
@@ -89,6 +89,13 @@ fn grant_session_roots(app: &tauri::AppHandle, settings: Option<&AppSettings>) {
     }
     for rf in &settings.recent_files {
         if let Some(dir) = Path::new(&rf.path).parent() {
+            st.grant_root(dir);
+        }
+    }
+    // 收藏文件同理：数据在设置里与工作区无关，换工作区后点收藏项
+    // 也必须放行，否则跨工作区直达形同虚设（运行期新增收藏来自已打开标签，无需运行时授权）
+    for fav in &settings.favorite_files {
+        if let Some(dir) = Path::new(&fav.path).parent() {
             st.grant_root(dir);
         }
     }

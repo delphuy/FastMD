@@ -1075,6 +1075,7 @@ const versionNote = computed(() => {
               @hide="onRailHide"
               @open-file="(p: string) => emit('open-tree-file', p)"
               @open-file-dbl="(p: string) => emit('open-tree-file-dbl', p)"
+              @open-favorite="(p: string) => emit('open-recent', p)"
               @open-file-edit="(p: string) => emit('open-tree-file-edit', p)"
               @switch-workspace="(d: string) => emit('switch-workspace', d)"
               @open-workspace="emit('open-workspace')"

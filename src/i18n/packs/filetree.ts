@@ -59,6 +59,15 @@ export default {
       deleteTitle: '删除',
       deleteConfirm: '删除',
       deleteMsg: '「{name}」将移动到系统回收站，确定删除？',
+      /** 收藏文件（FileTree 顶部收藏区 + 标签右键菜单入口；TabBar 也从这里取词） */
+      favorites: {
+        title: '收藏',
+        add: '加入收藏',
+        remove: '移出收藏',
+        added: '已加入收藏',
+        removed: '已移出收藏',
+        removeTip: '从收藏移除（不删除磁盘文件）',
+      },
     },
   },
   en: {
@@ -117,6 +126,15 @@ export default {
       deleteTitle: 'Delete',
       deleteConfirm: 'Delete',
       deleteMsg: '"{name}" will be moved to the system Recycle Bin. Delete it?',
+      /** 收藏文件（与 zh 同构；TabBar 右键菜单也从这里取词） */
+      favorites: {
+        title: 'Favorites',
+        add: 'Add to Favorites',
+        remove: 'Remove from Favorites',
+        added: 'Added to favorites',
+        removed: 'Removed from favorites',
+        removeTip: 'Remove from favorites (file kept on disk)',
+      },
     },
   },
 };

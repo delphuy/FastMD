@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 use crate::error::{AppError, AppResult};
-use crate::models::AppSettings;
+use crate::models::{AppSettings, FavoriteItem};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -47,6 +47,13 @@ fn sanitize_focus_scope(scope: &str) -> String {
     }
 }
 
+/// 收藏文件兜底：路径为空/全空白的条目直接丢弃（手改 settings.json 写坏、异常写入不留脏数据），
+/// 其余字段（含 alias）原样保留。收成纯函数的原因同上——save 依赖 AppHandle 单测无法构造，
+/// 兜底口径要能脱离 App 直接验证
+fn sanitize_favorite_files(items: Vec<FavoriteItem>) -> Vec<FavoriteItem> {
+    items.into_iter().filter(|f| !f.path.trim().is_empty()).collect()
+}
+
 pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     let path = config_path(app)?;
     // 非法值兜底（与 TS DEFAULT_SETTINGS 语义一致）：editor_engine 只认 markdown/wangeditor；
@@ -78,6 +85,8 @@ pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     }
     settings.preview_bar_x = settings.preview_bar_x.clamp(0.0, 1.0);
     settings.preview_bar_bottom = settings.preview_bar_bottom.clamp(4.0, 2000.0);
+    // 收藏文件：空路径条目丢弃（留着点开只会报错，还占收藏位）
+    settings.favorite_files = sanitize_favorite_files(settings.favorite_files);
     let json = serde_json::to_vec_pretty(&settings)
         .map_err(|e| AppError::Internal(format!("设置序列化失败: {e}")))?;
     crate::services::fs_service::write_atomic(&path, &json)?;
@@ -91,7 +100,7 @@ fn log_warn(msg: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::RecentFile;
+    use crate::models::{FavoriteItem, RecentFile};
 
     #[test]
     fn default_settings_shape() {
@@ -205,5 +214,54 @@ mod tests {
         assert!(s.typewriter_mode);
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"typewriterMode\":true"));
+    }
+
+    /// 收藏文件：旧 settings.json 没有该键时必须落回空列表（升级零行为变化），
+    /// Vec 走容器级 serde default，无需逐字段标注
+    #[test]
+    fn missing_favorite_files_falls_back_to_empty() {
+        let legacy: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(legacy.favorite_files.is_empty(), "旧配置缺键时收藏列表为空");
+        assert!(AppSettings::default().favorite_files.is_empty(), "出厂默认空列表");
+    }
+
+    /// 空路径/全空白路径的收藏条目落盘兜底时丢弃，正常条目（含 alias）原样保留
+    #[test]
+    fn sanitize_favorite_files_drops_empty_paths() {
+        let items = vec![
+            FavoriteItem { path: "D:\\资料\\a.md".into(), added_at_ms: 1, alias: Some("别名".into()) },
+            FavoriteItem { path: String::new(), added_at_ms: 2, alias: None },
+            FavoriteItem { path: "   ".into(), added_at_ms: 3, alias: None },
+        ];
+        let kept = sanitize_favorite_files(items);
+        assert_eq!(kept.len(), 1, "只有一条有效条目能留下");
+        assert_eq!(kept[0].path, "D:\\资料\\a.md");
+        assert_eq!(kept[0].alias.as_deref(), Some("别名"), "有效条目的 alias 原样保留");
+    }
+
+    /// favoriteFiles camelCase 往返：前端写入存读不变形（键名随 rename_all，alias 缺键落 None）
+    #[test]
+    fn favorite_files_roundtrips_camel_case() {
+        let s: AppSettings = serde_json::from_str(
+            r#"{"favoriteFiles":[{"path":"D:\\资料\\a.md","addedAtMs":1727078400000}]}"#,
+        )
+        .unwrap();
+        assert_eq!(s.favorite_files.len(), 1);
+        assert_eq!(s.favorite_files[0].path, "D:\\资料\\a.md");
+        assert_eq!(s.favorite_files[0].added_at_ms, 1727078400000);
+        assert_eq!(s.favorite_files[0].alias, None, "缺 alias 键时必须是 None");
+        // alias 有值时键名与内容都随 rename_all 存回
+        let s2 = AppSettings {
+            favorite_files: vec![FavoriteItem {
+                path: "b.md".into(),
+                added_at_ms: 5,
+                alias: Some("速记".into()),
+            }],
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_string(&s2).unwrap();
+        assert!(json.contains("\"favoriteFiles\""));
+        assert!(json.contains("\"addedAtMs\":5"));
+        assert!(json.contains("\"alias\":\"速记\""));
     }
 }

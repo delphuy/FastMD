@@ -126,6 +126,17 @@ pub struct RecentFile {
     pub opened_at_ms: i64,
 }
 
+/// 收藏文件（跨工作区直达）：存于设置而非工作区，切换/关闭工作区后依旧可见。
+/// 与 RecentFile 分开建模：addedAtMs 是「加入收藏」的时间，语义与「最近打开」不同
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteItem {
+    pub path: String,
+    pub added_at_ms: i64,
+    /// 显示别名（可选）：有值时前端优先于文件名展示；缺键/为 null 反序列化都落 None
+    pub alias: Option<String>,
+}
+
 fn default_read_layout() -> String {
     "medium".into()
 }
@@ -292,6 +303,8 @@ pub struct AppSettings {
     /// 历史工作区（最近在前，去重，上限 10）：树根目录名点击切换
     pub recent_workspaces: Vec<String>,
     pub recent_files: Vec<RecentFile>,
+    /// 收藏文件（跨工作区）：容器级 serde default 兜底，旧配置缺键落空列表（同 recent_files）
+    pub favorite_files: Vec<FavoriteItem>,
     pub language: String,
     pub preview_theme: String,
     /// 内容版式（编辑/分栏/阅读通用）："narrow" | "medium" | "wide"（默认 medium）
@@ -411,6 +424,7 @@ impl Default for AppSettings {
             last_workspace: None,
             recent_workspaces: Vec::new(),
             recent_files: Vec::new(),
+            favorite_files: Vec::new(),
             language: "zh-CN".into(),
             preview_theme: "default".into(),
             read_layout: default_read_layout(),

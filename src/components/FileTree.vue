@@ -18,6 +18,7 @@ import { treeDnd } from '../utils/treeDnd';
 import { sortTreeInPlace } from '../utils/treeSort';
 import type { FileTreeSort, NodeKind, WorkspaceNode } from '../api/types';
 import FileTreeNode from './FileTreeNode.vue';
+import FavoriteList from './FavoriteList.vue';
 import AppDialog from './AppDialog.vue';
 import { useI18n } from '../i18n';
 
@@ -31,6 +32,8 @@ const emit = defineEmits<{
   (e: 'open-file-dbl', path: string): void;
   /** 新建文件成功后以其父视图默认打开并进入编辑模式 */
   (e: 'open-file-edit', path: string): void;
+  /** 打开收藏文件：数据在设置里与工作区无关，外层走 openFilePath 按用户偏好模式打开 */
+  (e: 'open-favorite', path: string): void;
   /** 向左拖过阈值松手：请求隐藏，并带上拖拽前的宽度（外层恢复时据此还原） */
   (e: 'hide', width: number): void;
   /** 切换到历史工作区（Workbench 负责脏标签确认与关标签） */
@@ -838,6 +841,10 @@ watch(filteredTree, (nodes) => {
         <button class="tool" :class="{ on: filterVisible }" v-tip="t('filetree.filterTip', { key: shiftHint('F') })" @click="toggleFilter"><Search class="t-icon" /></button>
       </span>
     </div>
+
+    <!-- 收藏文件区（顶部可折叠）：渲染在树与过滤框之前，不依赖任何工作区——
+         没有打开工作区时也可见，切换工作区不影响（跨工作区直达）；无收藏时组件自隐藏 -->
+    <FavoriteList @open="(p: string) => emit('open-favorite', p)" />
 
     <!-- 排序方式菜单（点击工具条排序按钮弹出） -->
     <div
