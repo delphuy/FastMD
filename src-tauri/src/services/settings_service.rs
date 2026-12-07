@@ -36,6 +36,17 @@ pub fn load(app: &AppHandle) -> AppResult<AppSettings> {
     }
 }
 
+/// 专注粒度白名单：只认 "paragraph" | "line"，其余（含手改 settings.json 写歪、空串）
+/// 落回出厂 "paragraph"。单独抽成纯函数是因为 save 依赖 AppHandle（单测无法构造），
+/// 回退口径要能脱离 App 直接验证
+fn sanitize_focus_scope(scope: &str) -> String {
+    if matches!(scope, "paragraph" | "line") {
+        scope.into()
+    } else {
+        "paragraph".into()
+    }
+}
+
 pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     let path = config_path(app)?;
     // 非法值兜底（与 TS DEFAULT_SETTINGS 语义一致）：editor_engine 只认 markdown/wangeditor；
@@ -50,6 +61,9 @@ pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     if settings.word_import_fidelity != "semantic" && settings.word_import_fidelity != "fidelity" {
         settings.word_import_fidelity = "semantic".into();
     }
+    // 专注粒度只认两档：手改 settings.json 写歪落回「段落」（.mh 与阅读态不吃该字段）。
+    // 校验收在纯函数 sanitize_focus_scope 里，单测可直接覆盖（save 依赖 AppHandle 无法单测）
+    settings.focus_scope = sanitize_focus_scope(&settings.focus_scope);
     // 欢迎页版式只认三档：手改配置写成别的值会落回「自适应」
     if !matches!(settings.welcome_layout.as_str(), "auto" | "desk" | "classic") {
         settings.welcome_layout = "auto".into();
@@ -151,5 +165,27 @@ mod tests {
         // camelCase 字段名
         assert!(json.contains("\"fontSize\""));
         assert!(json.contains("\"lastWorkspace\""));
+    }
+
+    /// 专注粒度非法值（手改 settings.json 写歪、空串）必须回退「paragraph」：
+    /// 白名单在 save 里做，save 依赖 AppHandle 无法单测，口径收在纯函数里验
+    #[test]
+    fn invalid_focus_scope_falls_back_to_paragraph() {
+        assert_eq!(sanitize_focus_scope("paragraph"), "paragraph");
+        assert_eq!(sanitize_focus_scope("line"), "line");
+        assert_eq!(sanitize_focus_scope("sentence"), "paragraph");
+        assert_eq!(sanitize_focus_scope(""), "paragraph");
+        // 旧 settings.json 没有该键：serde 缺省也必须是「paragraph」（升级零行为变化）
+        let legacy: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(legacy.focus_scope, "paragraph");
+    }
+
+    /// focusScope camelCase 往返：前端写 "line" 存读不变形（键名随 rename_all）
+    #[test]
+    fn focus_scope_roundtrips_camel_case() {
+        let s: AppSettings = serde_json::from_str(r#"{"focusScope":"line"}"#).unwrap();
+        assert_eq!(s.focus_scope, "line");
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"focusScope\":\"line\""));
     }
 }

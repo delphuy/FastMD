@@ -27,7 +27,7 @@ import { setCmFind } from './findHighlight';
 import { captureScrollTop, restoreScrollTop } from './scrollRestore';
 import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable } from '../utils/mdTable';
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
-import { setFocusMode } from './cmFocusLine';
+import { setFocusMode, setFocusScope } from './cmFocusLine';
 import { createReadFocus } from '../utils/readFocusBlock';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { useI18n } from '../i18n';
@@ -49,6 +49,9 @@ const props = defineProps<{
   showLineNumbers?: boolean;
   /** 专注模式（设置-编辑器）：当前段落保持原样，其余淡出。编辑/分栏态按 CM 光标行，阅读态按指针所在正文块 */
   focusMode?: boolean;
+  /** 专注粒度（设置-编辑器「专注粒度」）：paragraph = 整块清晰（默认）/ line = 仅光标所在行清晰。
+   *  只作用于编辑窗格（CM 行装饰）；阅读态按指针块、不受该档位影响 */
+  focusScope?: 'paragraph' | 'line';
   /** 分栏态编辑区↔预览区滚动同步（设置-编辑器「滚动同步」，默认开）。
    *  传 false 时内核 scrollAuto 关闭——注意内核按滚动**比例**同步，
    *  编辑区与预览区行高不同会产生百像素级累积偏差（实测约 127px） */
@@ -746,6 +749,17 @@ watch(
   () => props.focusMode,
   (on) => {
     setFocusMode(!!on);
+    getTableView()?.dispatch({});
+  },
+  { immediate: true },
+);
+
+// 专注粒度：同样只写模块级配置值 + 空事务重算（不持有 view 引用，坑 3）；
+// 缺省按 paragraph 兜底，与 Rust 侧 default_focus_scope 同口径
+watch(
+  () => props.focusScope,
+  (scope) => {
+    setFocusScope(scope ?? 'paragraph');
     getTableView()?.dispatch({});
   },
   { immediate: true },

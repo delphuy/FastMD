@@ -236,6 +236,11 @@ const EDITOR_ENGINES: SelectItem[] = [
   { value: 'markdown', label: 'settings.engineMarkdown' },
   { value: 'wangeditor', label: 'settings.engineWangeditor' },
 ];
+/** 专注粒度两档（仅在专注模式开启时展示该行）：paragraph = 当前段落清晰（默认）| line = 仅光标所在行清晰 */
+const FOCUS_SCOPES: SelectItem[] = [
+  { value: 'paragraph', label: 'settings.focusScopeParagraph' },
+  { value: 'line', label: 'settings.focusScopeLine' },
+];
 const WORD_FONTS_ZH: SelectItem[] = [
   { value: '等线', label: 'settings.fontDengxian' },
   { value: '宋体', label: 'settings.fontSimSun' },
@@ -284,7 +289,7 @@ const active = ref<SectionId>(props.section ?? 'appearance');
 /** 设置页副描述默认收起：点标题旁的信息图标展开，再点收起（全局同时只开一条） */
 type HintKey =
   | 'switch' | 'dialog' | 'shortcuts' | 'back-top'
-  | 'engine' | 'auto-save' | 'scroll-sync' | 'toolbar' | 'focus' | 'line-numbers'
+  | 'engine' | 'auto-save' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'line-numbers'
   | 'font-family' | 'font-size' | 'export-font' | 'export-image'
   | 'theme-palette' | 'preview-theme' | 'read-layout' | 'outline' | 'welcome'
   | 'file-tree-meta' | 'tree-width' | 'pet'
@@ -595,6 +600,19 @@ onBeforeUnmount(onDragEnd);
               </label>
             </div>
             <div v-if="openHint === 'focus'" id="hint-focus" class="sec-note">{{ t('settings.focusModeHint') }}</div>
+            <div class="row" v-if="settings.settings.focusMode">
+              <span class="row-label">
+                {{ t('settings.focusScope') }}
+                <SettingsHintIcon target="focus-scope" :open="openHint === 'focus-scope'" @toggle="toggleHint('focus-scope')" />
+              </span>
+              <SettingsSelect
+                :model-value="settings.settings.focusScope"
+                :options="tr(FOCUS_SCOPES)"
+                :aria-label="t('settings.focusScope')"
+                @update:model-value="patch({ focusScope: $event as AppSettings['focusScope'] })"
+              />
+            </div>
+            <div v-if="openHint === 'focus-scope'" id="hint-focus-scope" class="sec-note">{{ t('settings.focusScopeHint') }}</div>
             <div class="row">
               <span class="row-label">
                 {{ t('settings.showLineNumbers') }}

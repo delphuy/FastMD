@@ -86,6 +86,11 @@ export default {
       showToolbarHint: '编辑器顶部的格式工具条；关闭后正文区上移',
       focusMode: '专注模式',
       focusModeHint: '编辑区当前段落保持清晰，其余行淡出（右键菜单也可切换）',
+      focusScope: '专注粒度',
+      focusScopeHint:
+        '仅对 Markdown 与代码编辑区生效：段落档以空行分块、整段保持清晰；行档只亮光标所在行。Markhtml（.mh）与阅读态始终按块级淡出，不受此项影响。',
+      focusScopeParagraph: '段落（默认）',
+      focusScopeLine: '行',
       showLineNumbers: '显示行号',
       showLineNumbersHint: 'Markdown 编辑窗格左侧显示一列行号（代码/HTML 标签本就自带）',
       editorEngine: '编辑内核（新建文件默认格式）',
@@ -271,6 +276,11 @@ export default {
       showToolbarHint: 'Format toolbar above the editor; content moves up when hidden',
       focusMode: 'Focus mode',
       focusModeHint: 'Keep the current paragraph bright and fade the rest (also in the right-click menu)',
+      focusScope: 'Focus granularity',
+      focusScopeHint:
+        'Applies to Markdown and code editors only: Paragraph keeps the whole blank-line-delimited block bright; Line keeps only the caret line bright. Markhtml (.mh) and reading view always stay block-level and ignore this.',
+      focusScopeParagraph: 'Paragraph (default)',
+      focusScopeLine: 'Line',
       showLineNumbers: 'Line numbers',
       showLineNumbersHint: 'Show a line-number column in the Markdown editor (code / HTML tabs already have one)',
       editorEngine: 'Editor kernel (default for new files)',

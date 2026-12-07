@@ -11,7 +11,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 
 import { mkFindExtension, setCmFind } from './findHighlight';
-import { focusLineExtension, setFocusMode } from './cmFocusLine';
+import { focusLineExtension, setFocusMode, setFocusScope } from './cmFocusLine';
 import { captureScrollTop, restoreScrollTop } from './scrollRestore';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { codeDarkTheme, codeLightTheme } from './codeTheme';
@@ -26,6 +26,9 @@ const props = defineProps<{
   path: string | null;
   /** 专注模式（设置-编辑器，与 md 引擎同一开关）：当前段落清晰、其余行淡出 */
   focusMode?: boolean;
+  /** 专注粒度（设置-编辑器「专注粒度」，与 md 引擎同一档位）：
+   *  paragraph = 整块清晰（默认）/ line = 仅光标所在行清晰 */
+  focusScope?: 'paragraph' | 'line';
   /** 自动换行（设置 codeLineWrap，默认关）：开则长行折到下一视觉行，关则横向滚动。
    *  md 内核的换行由 md-editor-v3 恒开，这一档只管本引擎（长 URL / 长日志此前会被截断） */
   lineWrap?: boolean;
@@ -77,6 +80,17 @@ watch(
   () => props.focusMode,
   (on) => {
     setFocusMode(!!on);
+    view?.dispatch({});
+  },
+  { immediate: true },
+);
+
+// 专注粒度：与开关同一流转（写模块级配置 + 空事务重算）；缺省按 paragraph 兜底，
+// 与 Rust 侧 default_focus_scope 同口径
+watch(
+  () => props.focusScope,
+  (scope) => {
+    setFocusScope(scope ?? 'paragraph');
     view?.dispatch({});
   },
   { immediate: true },

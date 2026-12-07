@@ -6,8 +6,9 @@
  * 两个引擎共用同一份实现与同一个模块级开关（同一时刻只有一个 CM 引擎在场）。
  * 富文本 .mh 没有 CM 视图，由 WangEditorEngine 给 Slate 顶层块挂同一个类（样式在 global.css）。
  *
- * 段落 = 光标所在处向两侧扩到空行为止（算法在 utils/mdFocusBlock.ts），
- * 所以标题、表格、列表各自成块，不会被逐行拆开。
+ * 粒度两档（focusScope）：paragraph（默认）= 光标所在处向两侧扩到空行为止
+ * （算法在 utils/mdFocusBlock.ts），标题、表格、列表各自成块，不会被逐行拆开；
+ * line = 只亮光标所在行，其余全部淡出（含空行——口径与段落档一致）。
  * 空行也一并挂淡出类：md 引擎的行号是画在 `.cm-line::before` 里的，跟着所在行的
  * 组透明度一起压暗——空行若豁免，它的行号会在整列淡出的数字里亮着（2026-10-16 反馈）。
  * 空行没有正文，压暗对它除行号外无任何可见影响（行高与段间距不变）。
@@ -23,10 +24,18 @@ import { RangeSetBuilder, type Extension } from '@codemirror/state';
 import { blockRangeAround } from '../utils/mdFocusBlock';
 
 let focusEnabled = false;
+/** 粒度档位：与 focusEnabled 同口径，模块级只存纯配置值（坑 3：严禁存 EditorView 引用）。
+ *  两引擎共用同一份实现，focusScope 是全局设置、两引擎取值恒相同，后挂载者重写同值无害 */
+let focusScope: 'paragraph' | 'line' = 'paragraph';
 
 /** 引擎在设置变更与挂载时写入（扩展构造期即读取，故首挂也生效） */
 export function setFocusMode(enabled: boolean): void {
   focusEnabled = enabled;
+}
+
+/** 粒度写入（与 setFocusMode 同一流转）：变更后由宿主引擎补发空事务重算装饰 */
+export function setFocusScope(scope: 'paragraph' | 'line'): void {
+  focusScope = scope;
 }
 
 function build(view: EditorView): DecorationSet {
@@ -34,11 +43,15 @@ function build(view: EditorView): DecorationSet {
   if (!focusEnabled) return builder.finish();
   const { doc } = view.state;
   const caret = doc.lineAt(view.state.selection.main.head).number - 1;
-  const { start, end } = blockRangeAround(
-    caret,
-    (index) => doc.line(index + 1).text.trim() === '',
-    doc.lines,
-  );
+  // 行粒度：当前块退化为光标所在单行（空行同样挂淡出，口径与段落档一致，见文件头注释）
+  const { start, end } =
+    focusScope === 'line'
+      ? { start: caret, end: caret }
+      : blockRangeAround(
+          caret,
+          (index) => doc.line(index + 1).text.trim() === '',
+          doc.lines,
+        );
   // 只扫可视区：CM 本就只渲染可见行，全篇建装饰集是白白开销
   for (const { from, to } of view.visibleRanges) {
     for (let pos = from; pos <= to; ) {

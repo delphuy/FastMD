@@ -243,6 +243,13 @@ fn default_sibling_nav() -> bool {
     true
 }
 
+/// 专注模式粒度出厂值："paragraph"（按空行分段、整段保持清晰，与 v0.1 起既有行为一致，
+/// 旧 settings.json 无此键时落到该默认，升级零行为变化）；"line" 档只亮光标所在行。
+/// 仅作用于 md/code 编辑态，.mh 与阅读态恒按块级、不消费该字段
+fn default_focus_scope() -> String {
+    "paragraph".into()
+}
+
 /// 明色配色出厂值：素白（= v0.1 起的原有外观，升级零视觉变化）
 fn default_theme_palette_light() -> String {
     "paper".into()
@@ -302,6 +309,10 @@ pub struct AppSettings {
     pub show_toolbar: bool,
     /// 专注模式：当前段落保持原样、其余淡出（md/code 走 CM6 行装饰，.mh 给 Slate 块挂类）
     pub focus_mode: bool,
+    /// 专注粒度："paragraph"（默认，按空行分块、整块清晰）| "line"（仅光标所在行清晰）。
+    /// 非法值由 settings_service::save 落回 "paragraph"；.mh 与阅读态不消费该字段
+    #[serde(default = "default_focus_scope")]
+    pub focus_scope: String,
     /// 显示行号：Markdown 编辑窗格左侧一列行号（data-ln 属性 + CSS 伪元素）
     pub show_line_numbers: bool,
     /// ←/→ 同目录文件切换：预览类恒可用，文本类仅编辑器失焦时生效
@@ -406,6 +417,7 @@ impl Default for AppSettings {
             code_line_wrap: false,
             show_toolbar: true,
             focus_mode: false,
+            focus_scope: default_focus_scope(),
             show_line_numbers: false,
             sibling_nav: default_sibling_nav(),
             dialog_close_on_mask: false,
