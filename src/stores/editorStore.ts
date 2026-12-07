@@ -53,6 +53,11 @@ export const useEditorStore = defineStore('editor', {
      *  切文档/关标签即清空；只驱动大纲面板与右缘浮标的树形收拢，与正文折叠不深同步
      *  （正文侧 CM/预览折叠各自管理，见 cmHeadingFold.ts / previewHeadingFold.ts） */
     collapsedHeadings: new Set<number>(),
+    /** 草稿找回横幅控制（功能组3-12 草稿与异常恢复）：本次启动 hydrateSession
+     *  从会话快照带回的未保存草稿标签数；>0 时 Workbench 显示找回横幅，用户点
+     *  「知道了」后归零收起。内存级状态：不进 settings.json，不参与 session.json
+     *  持久化（横幅只是一次性的恢复提示，草稿本体仍走既有 800ms 防抖快照链路） */
+    restoredDraftCount: 0,
   }),
   actions: {
     setMode(m: EditorMode) {

@@ -221,6 +221,11 @@ export default {
         noDir: '目标路径包含 ..，无法确定新建位置',
         anchorMissing: '未找到标题「{name}」，已打开目标文档',
       },
+      /** 崩溃草稿找回横幅（功能组3-12）：启动恢复带回未保存草稿时的提示 */
+      draftRecovery: {
+        message: '上次退出时检测到未保存的内容，已找回 {n} 个草稿；草稿仍为未保存状态，请注意留存',
+        dismiss: '知道了',
+      },
       close: {
         unsavedTitle: '未保存的更改',
         windowTitle: '关闭窗口',
@@ -486,6 +491,11 @@ export default {
         createFail: 'Create failed: {msg}',
         noDir: 'Target contains "..", cannot determine creation folder',
         anchorMissing: 'Heading "{name}" not found; opened the target document',
+      },
+      /** 崩溃草稿找回横幅（功能组3-12）：启动恢复带回未保存草稿时的提示 */
+      draftRecovery: {
+        message: 'Unsaved content was detected when the app last exited; {n} draft(s) recovered. They are still unsaved — remember to save',
+        dismiss: 'Got it',
       },
       close: {
         unsavedTitle: 'Unsaved Changes',

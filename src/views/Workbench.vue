@@ -24,6 +24,9 @@ import EditorCtxMenu from '../components/EditorCtxMenu.vue';
 // 段落源码浮窗（功能组1-4）：体积极小的常驻浮层，直接同步引入，不值得为它单开 chunk
 import ParagraphSourcePopover from '../components/ParagraphSourcePopover.vue';
 import WikiPreviewPopover from '../components/WikiPreviewPopover.vue';
+// 崩溃草稿找回横幅（功能组3-12）：同上，极小常驻横幅，同步引入；
+// 显示与否由 editorStore.restoredDraftCount 驱动（hydrateSession 回填）
+import DraftRecoveryBanner from '../components/DraftRecoveryBanner.vue';
 import DeskPet from '../components/DeskPet.vue';
 // docx-preview / xlsx 体积大（合计约 1.6MB 未压缩）且仅在点开对应文件时才渲染：
 // 懒加载拆出首屏 chunk（P1-7），模板用法不变
@@ -3213,6 +3216,9 @@ onMounted(async () => {
 
   if (hydrate?.restored) {
     applyActiveTabMode(hydrate.activeTab);
+    // 草稿找回横幅（功能组3-12）：恢复了脏草稿时点亮，用户点「知道了」后归零收起。
+    // 只读计数一次：横幅是恢复提示，不参与后续任何持久化链路
+    if (hydrate.restoredDraftCount > 0) editor.restoredDraftCount = hydrate.restoredDraftCount;
     // 恢复活动文本标签的光标位置（预览标签无编辑器，跳过）
     const at = hydrate.activeTab;
     if (at && at.cursorLine > 1 && !tabs.activeIsPreview) scrollToRestoredCursor(at.id, at.cursorLine);
@@ -3304,6 +3310,10 @@ watch(() => editor.mode, (m) => {
       @github="openGithub"
       @update="openReleases"
     />
+
+    <!-- 崩溃/异常退出后的草稿找回横幅（功能组3-12）：只提示恢复结果，不阻断操作；
+         点「知道了」归零收起，本次会话不再出现（草稿本体仍走既有 800ms 防抖快照） -->
+    <DraftRecoveryBanner />
 
     <div class="main">
       <!-- 书桌版欢迎页自带目录栏时，全局侧栏让位（否则同一棵树会出现两次）。

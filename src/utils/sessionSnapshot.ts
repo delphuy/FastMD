@@ -103,6 +103,10 @@ export interface HydrateResult {
   restored: boolean;
   /** 恢复后的活动标签（null = 无或活动标签恢复失败） */
   activeTab: DocumentTab | null;
+  /** 本次恢复带回未保存草稿内容的标签数（功能组3-12 草稿与异常恢复）：
+   *  只统计真正找回草稿的脏标签，干净标签（读盘还原）不计入。
+   *  驱动 Workbench 的找回横幅（editorStore.restoredDraftCount） */
+  restoredDraftCount: number;
 }
 
 /**
@@ -116,7 +120,7 @@ export async function hydrateSession(): Promise<HydrateResult> {
   try {
     snap = await getSession();
   } catch {
-    return { restored: false, activeTab: null };
+    return { restored: false, activeTab: null, restoredDraftCount: 0 };
   }
   if (
     !snap ||
@@ -124,7 +128,7 @@ export async function hydrateSession(): Promise<HydrateResult> {
     !Array.isArray(snap.tabs) ||
     snap.tabs.length === 0
   ) {
-    return { restored: false, activeTab: null };
+    return { restored: false, activeTab: null, restoredDraftCount: 0 };
   }
 
   // 阶段一：并发读盘。每个标签一次 read_file 往返，串行等于把往返数叠加到启动关键路径上。
@@ -144,8 +148,14 @@ export async function hydrateSession(): Promise<HydrateResult> {
   // 阶段二：严格按快照顺序提交。标签在 tabs 数组里的排列、以及 activeIndex 的下标对位
   // 都依赖这个顺序，若把提交也并发掉，标签栏顺序会随各次 IPC 完成先后随机化
   const restoredIds: (string | null)[] = [];
+  let restoredDraftCount = 0;
   for (let i = 0; i < snap.tabs.length; i++) {
-    restoredIds.push(restoreOneTab(tabs, snap.tabs[i], contents[i]));
+    const st = snap.tabs[i];
+    const id = restoreOneTab(tabs, st, contents[i]);
+    restoredIds.push(id);
+    // 草稿找回计数（功能组3-12）：恢复成功 + 快照声明脏 + 草稿内容在场。
+    // content 缺失的脏快照在 restoreOneTab 内已被跳过（id 为 null），不会误计
+    if (id && st.isDirty && typeof st.content === 'string') restoredDraftCount++;
   }
 
   // 恢复活动标签（按快照下标对位，跳过的标签不占用位置）
@@ -159,7 +169,11 @@ export async function hydrateSession(): Promise<HydrateResult> {
     }
   }
 
-  return { restored: restoredIds.some(Boolean), activeTab: active };
+  return {
+    restored: restoredIds.some(Boolean),
+    activeTab: active,
+    restoredDraftCount,
+  };
 }
 
 /** 恢复单个标签（同步提交，正文由 hydrateSession 的并发读阶段备好，raw=null 即读盘失败）；
