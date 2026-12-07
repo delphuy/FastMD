@@ -161,6 +161,30 @@ export interface ParaSourcePayload {
   source: string;
 }
 
+/** Wiki 链接悬停载荷（功能组2-10 · 坑 15）：编辑窗格（CM 扩展）与渲染区
+ *  （预览 DOM 委托）两条链共用同一形状，引擎均延时约 250ms 后上报；
+ *  (x, y) 为触发点屏幕坐标，Workbench 定位 WikiPreviewPopover。 */
+export interface WikiHoverPayload {
+  x: number;
+  y: number;
+  /** `[[…]]` 内的原始目标文本（可带路径段 / 可省 .md），点击与预览的重解析真相源 */
+  target: string;
+  /** `#` 后的标题名（无则空串） */
+  anchor: string;
+  /** 显示文本 */
+  display: string;
+  /** 上报时目标不存在（断链）：Workbench 直接给「目标不存在」浮层态 */
+  broken: boolean;
+}
+
+/** Wiki 悬停浮层的内容态：Workbench 读取并粗渲染后填入组件；
+ *  denied = 目标不在已授权工作区内（不发起读取，坑 15 授权检查） */
+export type WikiPreviewState =
+  | { kind: 'loading' }
+  | { kind: 'ok'; html: string; truncated: boolean }
+  | { kind: 'denied' }
+  | { kind: 'broken' };
+
 /** 引擎组件对外暴露的方法（defineExpose 契约）：通用必选 + Markdown 方法可选 */
 export type EngineHandle =
   CommonEngineHandle & Partial<MarkdownEngineHandle> & Partial<RichTextEngineHandle> & Partial<CmReplaceHandle>

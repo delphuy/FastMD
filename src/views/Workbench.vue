@@ -3,7 +3,7 @@
  * 主工作台：三栏布局 + 保存流水线 + 快捷键 + 导出/打印。
  * 只依赖 adapters 契约与 stores，不直接 import md-editor-v3。
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from 'vue';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { listen } from '@tauri-apps/api/event';
 import { AlertCircle, CheckCircle2, Info } from '@lucide/vue';
@@ -23,6 +23,7 @@ import FloatTip from '../components/FloatTip.vue';
 import EditorCtxMenu from '../components/EditorCtxMenu.vue';
 // 段落源码浮窗（功能组1-4）：体积极小的常驻浮层，直接同步引入，不值得为它单开 chunk
 import ParagraphSourcePopover from '../components/ParagraphSourcePopover.vue';
+import WikiPreviewPopover from '../components/WikiPreviewPopover.vue';
 import DeskPet from '../components/DeskPet.vue';
 // docx-preview / xlsx 体积大（合计约 1.6MB 未压缩）且仅在点开对应文件时才渲染：
 // 懒加载拆出首屏 chunk（P1-7），模板用法不变
@@ -39,7 +40,9 @@ import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
 import { MdEditorV3Engine, CodeEditorEngine, WangEditorEngine, type EngineHandle } from '../adapters';
 import { cancelScrollRestore } from '../adapters/scrollRestore';
-import type { EditorCtxPayload, ParaSourcePayload } from '../adapters/IMarkdownEngine';
+import type { EditorCtxPayload, ParaSourcePayload, WikiHoverPayload, WikiPreviewState } from '../adapters/IMarkdownEngine';
+import { buildWikiFileIndex, renderWikiSummary, resolveWikiTarget, setWikiRenderContext, WIKI_PREVIEW_LIMIT } from '../utils/wikiLink';
+import { extractOutline } from '../utils/outline';
 import { modHint } from '../utils/keyHint';
 import { formatMarkdown } from '../utils/mdFormat';
 import { formatXml } from '../utils/markup';
@@ -94,7 +97,7 @@ import type { BlockFormatKind } from '../utils/mdLineFormat';
 import { expandReplacement, findMatchAt, replaceAll, type FindOptions, type ReplaceRequest } from '../utils/mdReplace';
 import { TEMPLATES, type MdTemplate } from '../utils/markdownTemplate';
 import { debounce } from '../utils/common';
-import { isPathInside, isWinStylePath } from '../utils/pathJoin';
+import { isPathInside, isWinStylePath, joinPath, joinRelPath } from '../utils/pathJoin';
 import { useI18n } from '../i18n';
 
 const { t } = useI18n();
@@ -2338,6 +2341,179 @@ function onParaJump(line: number): void {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Wiki 链接（功能组2-10 · 坑 15）：本层接管四件事——
+// ① 点击打开：与渲染同一纯函数（resolveWikiTarget）重解析（单一真相源），
+//    断链则走确认对话框复用 ws.createEntry 新建流程；
+// ② 悬停浮窗：授权检查（工作区 / 当前文档同级目录）→ 读前 2000 字符 → 粗渲染；
+// ③ 优先级 ④：无工作区时以当前文档同级目录清单喂给同一纯函数；
+// ④ 索引注入：ws.tree 扁平化 .md 列表写入渲染上下文（引擎注入 docPath，此处补 files）。
+// ---------------------------------------------------------------------------
+/** 工作区 .md 全量索引（树序）；重名解析与 CM 补全共用 */
+const wikiFiles = computed(() => buildWikiFileIndex(ws.tree));
+watch(
+  wikiFiles,
+  (f) => setWikiRenderContext({ files: f }),
+  { immediate: true },
+);
+
+/** 悬停浮窗状态：payload=null 收起；preview 由异步读取填充 */
+const wikiHover = ref<WikiHoverPayload | null>(null);
+const wikiPreview = ref<WikiPreviewState | null>(null);
+const wikiKeep = ref(false);
+let wikiHideTimer: number | undefined;
+
+function cancelWikiHide(): void {
+  if (wikiHideTimer !== undefined) {
+    clearTimeout(wikiHideTimer);
+    wikiHideTimer = undefined;
+  }
+}
+
+function closeWikiPopoverNow(): void {
+  cancelWikiHide();
+  wikiHover.value = null;
+  wikiPreview.value = null;
+  wikiKeep.value = false;
+}
+
+/** 无工作区时的可检索范围（优先级 ④）：当前文档同级目录 .md 清单 */
+async function siblingMdFiles(docPath: string): Promise<string[]> {
+  try {
+    const siblings = await listSiblingFiles(docPath);
+    const dir = parentDirOf(docPath);
+    return siblings.filter((n) => /\.md$/i.test(n)).map((n) => joinPath(dir, n));
+  } catch {
+    return [];
+  }
+}
+
+/** 点击 wiki 链接：重解析 → 命中即打开（带锚点直达标题）；断链 → 确认新建 */
+async function onOpenWiki(target: string, anchor: string): Promise<void> {
+  closeWikiPopoverNow();
+  const docPath = activeDocPath.value;
+  let files = wikiFiles.value;
+  if (files.length === 0 && docPath) files = await siblingMdFiles(docPath);
+  const res = resolveWikiTarget(target, docPath, files);
+  if (res.found && res.path) {
+    const tab = await openFilePath(res.path);
+    if (tab && anchor) jumpToWikiAnchor(anchor);
+    return;
+  }
+  askCreateWiki(target);
+}
+
+/** 锚点直达：大纲文本精确匹配（trim + 大小写不敏感）；新开文档渲染晚于本帧，
+ *  双帧 + 400ms 幂等重试兜底（scrollToLine 无副作用，重复调用无害） */
+function jumpToWikiAnchor(anchor: string): void {
+  const tab = tabs.activeTab;
+  if (!tab) return;
+  const key = anchor.trim().toLowerCase();
+  const hit = extractOutline(tab.content).find((o) => o.text.trim().toLowerCase() === key);
+  if (!hit) {
+    editor.showToast(t('workbench.wiki.anchorMissing', { name: anchor }), 'error');
+    return;
+  }
+  const attempt = (): void => {
+    cancelScrollRestore();
+    engineRef.value?.scrollToLine(hit.line, hit.index);
+  };
+  void nextTick(() => requestAnimationFrame(attempt));
+  window.setTimeout(attempt, 400);
+}
+
+/** 断链新建确认（坑 15）：复用 ws.createEntry（与左侧树新建同链路） */
+const wikiCreate = reactive({ visible: false, target: '', dir: '' });
+
+function askCreateWiki(target: string): void {
+  const docPath = activeDocPath.value;
+  const dir = docPath ? parentDirOf(docPath) : ws.root || '';
+  if (!dir) {
+    editor.showToast(t('workbench.wiki.noDir'), 'error');
+    return;
+  }
+  // 越权相对段不提供新建（与 resolveWikiTarget 的拒绝口径一致）
+  if (target.split(/[\\/]/).includes('..')) {
+    editor.showToast(t('workbench.wiki.noDir'), 'error');
+    return;
+  }
+  wikiCreate.target = target;
+  wikiCreate.dir = dir;
+  wikiCreate.visible = true;
+}
+
+async function onWikiCreateConfirm(): Promise<void> {
+  wikiCreate.visible = false;
+  const segs = wikiCreate.target.split(/[\\/]/).filter(Boolean);
+  const name = `${segs[segs.length - 1].replace(/\.md$/i, '')}.md`;
+  // 带路径段的目标：在前缀目录下建（目录不存在由后端报错 → 轻提示）；裸名建在当前文档目录
+  const parent =
+    segs.length > 1 ? joinRelPath(wikiCreate.dir, segs.slice(0, -1).join('/')) : wikiCreate.dir;
+  try {
+    const node = await ws.createEntry(parent, name, 'file');
+    editor.showToast(t('workbench.wiki.created', { name }), 'success');
+    await openFilePath(node.path, 'edit');
+  } catch (err) {
+    editor.showToast(t('workbench.wiki.createFail', { msg: err instanceof Error ? err.message : String(err) }), 'error');
+  }
+}
+
+/** 悬停上报：先给 loading 态，授权检查通过才读取（坑 15：不在授权区不发请求） */
+function onWikiHover(p: WikiHoverPayload): void {
+  cancelWikiHide();
+  wikiHover.value = p;
+  wikiPreview.value = p.broken ? { kind: 'broken' } : { kind: 'loading' };
+  if (p.broken) return;
+  const docPath = activeDocPath.value;
+  void (async () => {
+    let files = wikiFiles.value;
+    if (files.length === 0 && docPath) files = await siblingMdFiles(docPath);
+    const res = resolveWikiTarget(p.target, docPath, files);
+    if (!res.found || !res.path) {
+      if (wikiHover.value === p) wikiPreview.value = { kind: 'broken' };
+      return;
+    }
+    // 授权区 = 工作区内 或 当前文档同级目录内（单文件打开模式）
+    const docDir = docPath ? parentDirOf(docPath) : null;
+    const allowed =
+      (!!ws.root && isPathInside(ws.root, res.path)) || (docDir != null && isPathInside(docDir, res.path));
+    if (!allowed) {
+      if (wikiHover.value === p) wikiPreview.value = { kind: 'denied' };
+      return;
+    }
+    try {
+      const fc = await readFile(res.path);
+      if (wikiHover.value !== p) return; // 竞态：载荷已换 / 已收起
+      const r = renderWikiSummary(fc.content.slice(0, WIKI_PREVIEW_LIMIT));
+      wikiPreview.value = { kind: 'ok', html: r.html, truncated: r.truncated };
+    } catch {
+      if (wikiHover.value === p) wikiPreview.value = { kind: 'denied' };
+    }
+  })();
+}
+
+/** 引擎请求收起：180ms 延迟（与段落浮窗同节奏），给指针滑向浮窗的过渡时间 */
+function onWikiHide(): void {
+  if (!wikiHover.value) return;
+  cancelWikiHide();
+  wikiHideTimer = window.setTimeout(() => {
+    wikiHideTimer = undefined;
+    if (!wikiKeep.value) closeWikiPopoverNow();
+  }, 180);
+}
+
+function onWikiKeep(): void {
+  wikiKeep.value = true;
+  cancelWikiHide();
+}
+
+function onWikiClose(): void {
+  wikiKeep.value = false;
+  onWikiHide();
+}
+
+onBeforeUnmount(() => closeWikiPopoverNow());
+
 /** 右键「上移/下移段落」：先收菜单 → 引擎门禁（锁定阅读/阅读态在 engineEditable 内拦截）
  *  → 引擎单事务整块移动。失败静默：菜单项只在编辑态出现，块已在边界时的可见无反应即自解释 */
 function onCtxParagraphMove(dir: 'up' | 'down'): void {
@@ -3162,6 +3338,9 @@ watch(() => editor.mode, (m) => {
                   @toast="(t: string) => editor.showToast(t, 'error')"
                   @open-link="onOpenLink"
                   @open-doc="onOpenDoc"
+                  @open-wiki="onOpenWiki"
+                  @hover-wiki="onWikiHover"
+                  @hide-wiki="onWikiHide"
                   @editor-context="onEditorContext"
                   @show-para-source="onParaShow"
                   @hide-para-source="onParaHide"
@@ -3329,6 +3508,17 @@ watch(() => editor.mode, (m) => {
       @cancel="wsSwitch.visible = false"
     />
 
+    <!-- Wiki 断链新建确认（功能组2-10）：复用 ws.createEntry 建文件后直接进编辑 -->
+    <AppDialog
+      :visible="wikiCreate.visible"
+      :title="t('workbench.wiki.createTitle')"
+      :message="t('workbench.wiki.createMsg', { name: wikiCreate.target })"
+      :confirm-text="t('workbench.wiki.createConfirm')"
+      :cancel-text="t('workbench.cancel')"
+      @confirm="onWikiCreateConfirm"
+      @cancel="wikiCreate.visible = false"
+    />
+
     <!-- 新建工作区：名称 + 存放位置在同一个选择器界面完成，不再分两步 -->
     <FolderPicker
       :visible="wsCreate.visible"
@@ -3461,6 +3651,15 @@ watch(() => editor.mode, (m) => {
       @close="onParaClose"
       @copy="onParaCopy"
       @jump="onParaJump"
+    />
+
+    <!-- Wiki 链接悬停预览浮窗（功能组2-10）：编辑窗格 / 预览区两条悬停链同源，
+         内容读取与授权检查在 Workbench（见 onWikiHover），组件只负责定位与展示 -->
+    <WikiPreviewPopover
+      :payload="wikiHover"
+      :preview="wikiPreview"
+      @keep="onWikiKeep"
+      @close="onWikiClose"
     />
 
     <!-- 全局浮动气泡提示（data-tip 委托） -->

@@ -19,6 +19,8 @@ import 'katex/dist/katex.min.css';
 // 模块单例上，下方 instance: katex 传的是同一实例，故对内核渲染生效（实测：不注册则
 // \ce 以红色 mathcolor=#cc0000 输出）。
 import 'katex/contrib/mhchem';
+import { wikiLinkMdPlugin } from '../utils/wikiLink';
+import { wikiLinkCmExtension } from './cmWikiLink';
 
 // ---- KaTeX 兼容增强（Tier 1，对齐 axiu.xyz 渲染口径）----
 // 差距根因：内核调 katex.renderToString(content, { throwOnError:!1, displayMode })
@@ -382,6 +384,10 @@ export function setupMdRenderer(): void {
       languageUserDefined: { ...zhWithShortcuts, ...enWithShortcuts },
     },
     markdownItConfig(md) {
+      // ---- Wiki 链接（功能组2-10 · 坑 4/15）：`[[文件名]]` → 拦截用裸 <a>。
+      //  必须在内核 md 实例建好时即挂（本回调就是唯一时机）；渲染上下文
+      //  （当前文档 + 工作区索引）由引擎与 Workbench 分别注入 wikiLink.ts。 ----
+      md.use(wikiLinkMdPlugin);
       // ---- 混排 HTML 直通（详见 sanitizeMixedHtml 注释）----
       // 必须在本回调内 set：内核 `st({html:false,…})` 之后紧接着回调本函数，
       // 此后不再改动 options，是唯一可覆盖 html 语义的时机。
@@ -462,6 +468,7 @@ export function setupMdRenderer(): void {
         { type: 'mk-line-number-attr', extension: lineNumberAttrExtension },
         { type: 'mk-paragraph-ops', extension: paragraphOpsExtension },
         { type: 'mk-heading-fold', extension: headingFoldExtension },
+        { type: 'mk-wiki-link', extension: wikiLinkCmExtension },
       ];
     },
   });

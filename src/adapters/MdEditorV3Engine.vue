@@ -21,7 +21,9 @@ import { altHint, modKey } from '../utils/keyHint';
 import { extractOutline } from '../utils/outline';
 import type { EditorMode, ReadLayout, ThemeKind } from '../api/types';
 import type { OutlineItem } from '../stores/editorStore';
-import type { EditorCtxPayload, ParaSourcePayload } from './IMarkdownEngine';
+import type { EditorCtxPayload, ParaSourcePayload, WikiHoverPayload } from './IMarkdownEngine';
+import { setWikiLinkActions } from './cmWikiLink';
+import { setWikiRenderContext } from '../utils/wikiLink';
 import { setCurrentDocDir, setupMdRenderer, renderMermaidSvg } from './mdRendererConfig';
 import { setCmFind } from './findHighlight';
 import type { FindOptions } from '../utils/mdReplace';
@@ -108,6 +110,13 @@ const emit = defineEmits<{
    *  上层渲染 ParagraphSourcePopover；指针离开块 / 切模式时发 hideParaSource 请求收起 */
   (e: 'showParaSource', payload: ParaSourcePayload): void;
   (e: 'hideParaSource'): void;
+  /** Wiki 链接（功能组2-10 · 坑 15）：渲染区 / CM 扩展两条链殊途同归——
+   *  点击上抛原始目标文本与锚点名（Workbench 用同一纯函数重解析判定打开或新建）；
+   *  悬停延时约 250ms 上抛载荷（Workbench 授权检查 + 读前 2000 字符填浮层）；
+   *  hideWiki 与 hideParaSource 同节奏，请求收起浮层 */
+  (e: 'openWiki', target: string, anchor: string): void;
+  (e: 'hoverWiki', payload: WikiHoverPayload): void;
+  (e: 'hideWiki'): void;
 }>();
 
 const rootRef = ref<HTMLElement | null>(null);
@@ -402,6 +411,8 @@ watch(
   () => props.docPath,
   (p) => {
     setCurrentDocDir(p ? p.replace(/[\\/][^\\/]*$/, '') : '');
+    // Wiki 链接重名解析的「当前文档」参照（同目录优先级 ②）：与图片目录同 watch 同步注入
+    setWikiRenderContext({ docPath: p ?? null });
   },
   { immediate: true, flush: 'sync' },
 );
@@ -1054,6 +1065,7 @@ function emitParaSource(block: HTMLElement, startLine: number): void {
  *  （在标题 / 加粗等子元素间穿梭会连发 pointerover）不打断已起的计时与已开的浮窗 */
 function onParaHoverOver(e: PointerEvent): void {
   if (props.mode === 'edit') return;
+  if (wikiHoverEl) return; // wiki 链接悬停进行中：段落浮窗让位（细粒度优先）
   const target = e.target as HTMLElement | null;
   if (!target) return;
   if (target.closest('.cm-editor')) {
@@ -1103,8 +1115,77 @@ watch(
     cancelParaHover();
     paraHoverLine = -1;
     emit('hideParaSource');
+    cancelWikiHover();
+    wikiHoverEl = null;
+    emit('hideWiki');
   },
 );
+
+// ---- Wiki 链接悬停（功能组2-10 · 坑 15）：渲染区 a[data-wiki-target] 委托 ----
+// 编辑窗格（CM）的 hover 走 cmWikiLink 扩展的 domEventHandlers，与这里互不相扰；
+// 与段落源码浮窗互斥：wiki 链接是细粒度目标，命中时让段落浮窗（块级）让位。
+const WIKI_HOVER_DELAY = 250;
+let wikiHoverTimer: ReturnType<typeof setTimeout> | null = null;
+let wikiHoverEl: HTMLElement | null = null;
+
+function cancelWikiHover(): void {
+  if (wikiHoverTimer) {
+    clearTimeout(wikiHoverTimer);
+    wikiHoverTimer = null;
+  }
+}
+
+/** 计时到点：从渲染产物元素读回目标 / 锚点 / 断链态并上抛（Workbench 负责授权检查与读取） */
+function emitWikiHover(el: HTMLElement): void {
+  const target = el.getAttribute('data-wiki-target') ?? '';
+  if (!target) return;
+  const rect = el.getBoundingClientRect();
+  emit('hoverWiki', {
+    x: Math.round(rect.left),
+    y: Math.round(rect.bottom),
+    target,
+    anchor: el.getAttribute('data-wiki-anchor') ?? '',
+    display: (el.textContent ?? target).trim(),
+    broken: el.classList.contains('mk-wiki-broken'),
+  });
+}
+
+/** rootRef 捕获阶段 pointerover 委托：命中 wiki 链接起 250ms 计时（坑 15）；
+ *  从链接滑到空白立即取消并请求收起；同链接内穿梭不重启计时 */
+function onWikiHoverOver(e: PointerEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (!target || target.closest('.cm-editor')) return; // CM 区有自己的 hover 链
+  const link = target.closest<HTMLElement>('a[data-wiki-target]');
+  if (!link) {
+    if (wikiHoverEl) {
+      cancelWikiHover();
+      wikiHoverEl = null;
+      emit('hideWiki');
+    }
+    return;
+  }
+  if (link === wikiHoverEl) return;
+  cancelWikiHover();
+  // wiki 细粒度优先：终止段落浮窗的计时并收起其已开的浮窗
+  cancelParaHover();
+  paraHoverLine = -1;
+  emit('hideParaSource');
+  wikiHoverEl = link;
+  wikiHoverTimer = setTimeout(() => {
+    wikiHoverTimer = null;
+    if (wikiHoverEl === link) emitWikiHover(link);
+  }, WIKI_HOVER_DELAY);
+}
+
+/** 指针离开 wiki 链接（含滑向浮窗本体：上层延迟收起给过渡时间） */
+function onWikiHoverOut(e: PointerEvent): void {
+  if (!wikiHoverEl) return;
+  const to = e.relatedTarget as HTMLElement | null;
+  if (to && to.closest && to.closest('a[data-wiki-target]') === wikiHoverEl) return; // 子元素间穿梭
+  cancelWikiHover();
+  wikiHoverEl = null;
+  emit('hideWiki');
+}
 
 // ---- 文本级替换（全文替换用；契约见 IMarkdownEngine.CmReplaceHandle）----
 /** 替换一处。dispatch 必带 docChanged → 内核 on-change 冒泡 → markDirty → 自动保存，
@@ -1931,6 +2012,14 @@ function onAnchorClick(e: MouseEvent) {
   }
   const anchor = (e.target as HTMLElement | null)?.closest?.('a');
   if (!anchor) return;
+  // ---- Wiki 链接拦截（功能组2-10）：渲染产物不带 href，必须先于下方空 href 分支。
+  //  目标与锚点以 data-* 原样上抛，存在性判定在 Workbench 用同一纯函数重算。 ----
+  const wikiTarget = anchor.getAttribute('data-wiki-target');
+  if (wikiTarget !== null && wikiTarget !== '') {
+    e.preventDefault();
+    emit('openWiki', wikiTarget, anchor.getAttribute('data-wiki-anchor') ?? '');
+    return;
+  }
   const href = anchor.getAttribute('href') ?? '';
   if (!href || href.startsWith('javascript:')) {
     e.preventDefault();
@@ -2011,6 +2100,16 @@ onMounted(() => {
   // 段落源码浮窗：捕获阶段委托（阅读态 / 分栏预览块 hover 约 200ms 计时）
   rootRef.value?.addEventListener('pointerover', onParaHoverOver, true);
   rootRef.value?.addEventListener('pointerout', onParaHoverOut, true);
+  // Wiki 链接悬停：同根捕获委托（约 250ms 计时，坑 15），与 CM 侧链路互不相扰
+  rootRef.value?.addEventListener('pointerover', onWikiHoverOver, true);
+  rootRef.value?.addEventListener('pointerout', onWikiHoverOut, true);
+  // Wiki CM 侧动作注入（坑 3）：本引擎单实例挂载（Workbench 唯一引用），
+  // 点击 / 悬停 / 收起全部转 emit；卸载置 null 防悬挂引用
+  setWikiLinkActions({
+    onOpen: (target, anchor) => emit('openWiki', target, anchor),
+    onHover: (p) => emit('hoverWiki', p),
+    onHideHover: () => emit('hideWiki'),
+  });
   // 光标跟踪：CM6 光标移动会触发原生 selectionchange，rAF 节流后读取 CM state
   document.addEventListener('selectionchange', onSelectionChange);
   // 行高跟随主题：导出预览宿主渲染有 500ms 防抖，onMounted 时内容可能未渲染
@@ -2035,7 +2134,11 @@ onBeforeUnmount(() => {
   rootRef.value?.removeEventListener('contextmenu', onEditorContext, true);
   rootRef.value?.removeEventListener('pointerover', onParaHoverOver, true);
   rootRef.value?.removeEventListener('pointerout', onParaHoverOut, true);
+  rootRef.value?.removeEventListener('pointerover', onWikiHoverOver, true);
+  rootRef.value?.removeEventListener('pointerout', onWikiHoverOut, true);
   cancelParaHover();
+  cancelWikiHover();
+  setWikiLinkActions(null);
   document.removeEventListener('selectionchange', onSelectionChange);
   readFocus.dispose();
   colPadRO?.disconnect();
