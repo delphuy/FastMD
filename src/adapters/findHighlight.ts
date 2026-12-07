@@ -1,97 +1,96 @@
 /**
- * ★ 文件内查找的 CodeMirror 6 关键词高亮扩展（md 编辑/分栏与代码引擎共用；md 引擎经
- * md-editor-v3 全局 config 的 codeMirrorExtensions 钩子注入，业务层勿用）。
+ * ★ CodeMirror 6 文件内查找高亮/定位（md-editor-v3 内核与代码引擎共用）。
  *
- * 设计：
- * - StateField 保存查找态（关键词 + 大小写 + 当前命中），经 StateEffect 派发更新；
- * - ViewPlugin 按可视区增量构建 mark Decoration（大文档也不会全量扫描）；
- * - 模块级**不保留**「当前活跃视图」单例：三引擎常驻并存后（2026-10-17），md 与代码引擎的
- *   CM 实例可同时存活，「谁最后挂载谁占用全局指针」会把高亮派发到看不见的实例上。
- *   改为调用方（引擎）显式把自己的 view 传给 setCmFind()，本模块只做装饰与派发。
- * - 带 matchIndex 时把第 n 个命中落成**真实选区**并居中：面板 Enter / ↑↓ 逐条走查时，
- *   内容侧除了底色还能看出"这一条是当前命中"，且能直接 Ctrl+C 或键入替换。
+ * 坑3：三引擎 v-show 常驻并存，本模块**不持有任何模块级 EditorView 单例**——
+ * 持久状态只放进 StateField（findField），动作一律由引擎把自己的 view 显式传进 setCmFind()。
+ * 命中口径完全委托 utils/mdReplace 的 collectLineHits（唯一真相源）：保证「面板第 k 处」、
+ * 引擎装饰、替换落盘指向同一处文本；正则/零宽/选区语义全部由 mdReplace 统一裁决。
+ *
+ * 装饰两层（互不冲突）：
+ * - 命中高亮 mk-cm-find / 当前命中 mk-cm-find-cur：按视口逐行收集（性能）；
+ * - 「仅限选区」范围标记 mk-find-scope-sel（坑5.4）：独立 mark 装饰，面板存续期间常驻——
+ *   命中跳转会覆盖 CM 真实选区，范围只能靠装饰记住，不能靠 selection 本身。
  */
-import { RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state';
+import { StateEffect, StateField, type Extension, type Range, type TransactionSpec } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 
-/** 调用方给的查找请求：当前命中按全文序号指定 */
-export interface FindRequest {
+import { collectLineHits, type FindOptions } from '../utils/mdReplace';
+
+/** 调用方（引擎）发来的查找请求：引擎把自己的 view 一并传入（坑3：宿主传 view） */
+export interface FindRequest extends FindOptions {
   keyword: string;
-  caseSensitive: boolean;
-  /** 当前命中序号（0-based，口径 = 搜索面板命中列表）；省略 / 负数 = 只画高亮，不定位 */
-  matchIndex?: number;
 }
 
-/** 查找态 = 请求 + 解析出的当前命中偏移（-1 = 无当前命中） */
-export interface FindState extends Required<FindRequest> {
+/** 派发后的持久状态：selectionRange 归一为 null（不带 undefined），其余字段全量必填 */
+interface FindState extends Required<FindRequest> {
   curFrom: number;
   curTo: number;
 }
 
 const NO_HIT = { matchIndex: -1, curFrom: -1, curTo: -1 };
 
-/** 查找态更新效果 */
 const setFindEffect = StateEffect.define<FindState>();
 
+/** 命中装饰数量熔断（坑5.2：超长文档只标记前 2000 处，防一次性 RangeSet 过大卡主线程） */
+const MARK_CAP = 2000;
+
 const findField = StateField.define<FindState>({
-  create: () => ({ keyword: '', caseSensitive: false, ...NO_HIT }),
-  update(value, tr) {
-    for (const e of tr.effects) {
-      if (e.is(setFindEffect)) return e.value;
-    }
-    // 文档一改，上一轮的命中偏移就不可信（装饰会错位）：清掉，等下一次导航重算
+  create: () => ({ keyword: '', caseSensitive: false, isRegex: false, selectionRange: null, ...NO_HIT }),
+  update: (value, tr) => {
+    for (const e of tr.effects) if (e.is(setFindEffect)) return e.value;
+    // 文档变更后旧命中偏移全部作废；selectionRange 保留（范围装饰在编辑后按钳制口径续用）
     return tr.docChanged ? { ...value, ...NO_HIT } : value;
   },
 });
 
-const MARK_CAP = 2000; // 与全局搜索同量级的上限兜底
 const markDeco = Decoration.mark({ class: 'mk-cm-find' });
 const curDeco = Decoration.mark({ class: 'mk-cm-find mk-cm-find-cur' });
-
-/** 关键词按字面量匹配（与面板的 indexOf 同口径：正则元字符不特殊处理） */
-function findRegExp(keyword: string, caseSensitive: boolean): RegExp {
-  return new RegExp(keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
-}
-
-/** 第 index 个命中的绝对偏移。要在全篇序上数（可视区里的第 k 个 ≠ 全文第 k 个），
- *  故整串扫一遍——面板本就每 150ms 全量 split+scan 出命中列表，量级一致 */
-function nthMatchRange(doc: string, re: RegExp, index: number): { from: number; to: number } | null {
-  if (index < 0) return null;
-  re.lastIndex = 0;
-  let n = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(doc)) !== null) {
-    if (m[0].length === 0) {
-      re.lastIndex += 1; // 空匹配防御：强制推进
-      continue;
-    }
-    if (n++ === index) return { from: m.index, to: m.index + m[0].length };
-  }
-  return null;
-}
+/** 「仅限选区」范围装饰：与命中高亮完全独立的一层（坑5.4） */
+const scopeDeco = Decoration.mark({ class: 'mk-find-scope-sel' });
 
 function buildDecorations(view: EditorView): DecorationSet {
-  const { keyword, caseSensitive, curFrom, curTo } = view.state.field(findField);
-  if (!keyword) return Decoration.none;
-  const re = findRegExp(keyword, caseSensitive);
-  const builder = new RangeSetBuilder<Decoration>();
-  let count = 0;
-  for (const { from, to } of view.visibleRanges) {
-    const text = view.state.sliceDoc(from, to);
-    re.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null && count < MARK_CAP) {
-      if (m[0].length === 0) {
-        re.lastIndex += 1; // 空匹配防御：强制推进
-        continue;
+  const s = view.state.field(findField);
+  const sel = s.selectionRange ?? null;
+  if (!s.keyword && !sel) return Decoration.none;
+  const ranges: Range<Decoration>[] = [];
+  if (sel) {
+    // 编辑后面板快照可能越界/倒置：钳制到当前文档再落装饰，避免装饰区间越界抛错
+    const from = Math.max(0, Math.min(sel.from, sel.to, view.state.doc.length));
+    const to = Math.min(view.state.doc.length, Math.max(sel.from, sel.to));
+    if (to > from) ranges.push(scopeDeco.range(from, to));
+  }
+  if (s.keyword) {
+    let count = 0;
+    for (const { from, to } of view.visibleRanges) {
+      let pos = from;
+      while (pos <= to && count < MARK_CAP) {
+        const line = view.state.doc.lineAt(pos);
+        // 行尾 \r 剥掉（与 mdReplace 的 CRLF 口径一致）；\r 只会在行尾，不会落进命中区间
+        const seg = line.text.endsWith('\r') ? line.text.slice(0, -1) : line.text;
+        const hits = collectLineHits(
+          seg,
+          s.keyword,
+          {
+            caseSensitive: s.caseSensitive,
+            isRegex: s.isRegex,
+            // 选区平移到行内坐标；collectLineHits 内部再钳制
+            selectionRange: sel ? { from: sel.from - line.from, to: sel.to - line.from } : null,
+          },
+          MARK_CAP - count,
+        );
+        for (const h of hits) {
+          const start = line.from + h.column - 1;
+          const end = start + h.length;
+          ranges.push((start === s.curFrom && end === s.curTo ? curDeco : markDeco).range(start, end));
+          count += 1;
+          if (count >= MARK_CAP) break;
+        }
+        pos = line.to + 1;
       }
-      const s = from + m.index;
-      const e = s + m[0].length;
-      builder.add(s, e, s === curFrom && e === curTo ? curDeco : markDeco);
-      count += 1;
+      if (count >= MARK_CAP) break;
     }
   }
-  return builder.finish();
+  return Decoration.set(ranges, true); // 排序合并：scope 装饰与命中装饰的添加顺序不保证
 }
 
 const findHighlightPlugin = ViewPlugin.fromClass(
@@ -101,10 +100,7 @@ const findHighlightPlugin = ViewPlugin.fromClass(
       this.decorations = buildDecorations(view);
     }
     update(u: ViewUpdate) {
-      const findChanged = u.transactions.some((tr) =>
-        tr.effects.some((e) => e.is(setFindEffect)),
-      );
-      if (findChanged || u.docChanged || u.viewportChanged) {
+      if (u.docChanged || u.viewportChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(setFindEffect)))) {
         this.decorations = buildDecorations(u.view);
       }
     }
@@ -112,27 +108,50 @@ const findHighlightPlugin = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
-// ---- 无全局视图跟踪：目标视图由调用方显式传入（见文件头设计说明） ----
-
-/** 注入 md-editor-v3 codeMirrorExtensions 的扩展集（其包装类型要求 { type, extension }） */
 export const mkFindExtension: Extension = [findField, findHighlightPlugin];
 
+/** 第 index 个命中的绝对偏移（口径与面板完全一致：同一 collectLineHits、同一选区过滤） */
+function matchRangeAt(doc: string, keyword: string, opts: FindOptions, index: number): { from: number; to: number } | null {
+  const hit = collectLineHits(doc, keyword, opts, index + 1)[index];
+  if (!hit) return null;
+  const from = hit.lineStart + hit.column - 1;
+  return { from, to: from + hit.length };
+}
+
 /**
- * 设置指定编辑器实例的查找态。返回 false = 传入视图缺失
- * （md 引擎阅读态没有编辑器实例，属正常情况，预览侧由引擎的 DOM 高亮承担）。
- * 请求未带当前命中（关面板 / 仅输入关键词）时不动选区：关掉面板后光标留在原处。
+ * 查找/清除统一入口（引擎调）：null view 直接 false。
+ * - keyword 为空 = 清除（含选区范围装饰）；
+ * - matchIndex >= 0 = 定位第 index 个命中：派发真实 selection + 滚动居中
+ *   （坑5.4 依赖：用户原选区已由独立装饰记下，这里覆盖 selection 不会丢范围）；
+ * - 参数没变则幂等跳过（selectionRange 做 from/to 深比较）。
  */
 export function setCmFind(view: EditorView | null, req: FindRequest): boolean {
   if (!view) return false;
-  const { keyword, caseSensitive, matchIndex = -1 } = req;
+  const { keyword, caseSensitive, isRegex, selectionRange = null, matchIndex = -1 } = req;
   const cur = view.state.field(findField, false);
-  if (cur && cur.keyword === keyword && cur.caseSensitive === caseSensitive && cur.matchIndex === matchIndex) {
+  const selSame =
+    (cur?.selectionRange ?? null) === selectionRange ||
+    (!!cur?.selectionRange &&
+      !!selectionRange &&
+      cur.selectionRange.from === selectionRange.from &&
+      cur.selectionRange.to === selectionRange.to);
+  if (
+    cur &&
+    cur.keyword === keyword &&
+    cur.caseSensitive === caseSensitive &&
+    cur.isRegex === isRegex &&
+    selSame &&
+    cur.matchIndex === matchIndex
+  ) {
     return true;
   }
-  const range = keyword ? nthMatchRange(view.state.doc.toString(), findRegExp(keyword, caseSensitive), matchIndex) : null;
+  const opts: FindOptions = { caseSensitive, isRegex, selectionRange };
+  const range = keyword && matchIndex >= 0 ? matchRangeAt(view.state.doc.toString(), keyword, opts, matchIndex) : null;
   const next: FindState = {
     keyword,
     caseSensitive,
+    isRegex,
+    selectionRange,
     matchIndex: range ? matchIndex : -1,
     curFrom: range?.from ?? -1,
     curTo: range?.to ?? -1,

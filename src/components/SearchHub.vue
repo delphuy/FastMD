@@ -8,7 +8,7 @@ import { useWorkspaceStore } from '../stores/workspaceStore';
 import { openInSystem, probeTextFile } from '../api/fileApi';
 import { modKey } from '../utils/keyHint';
 import { htmlPlainText } from '../utils/htmlText';
-import type { ReplaceRequest } from '../utils/mdReplace';
+import { collectLineHits, tryCompileRegex, type FindOptions, type LineHit, type ReplaceRequest } from '../utils/mdReplace';
 import type { SearchHit } from '../api/types';
 import { fileKind } from '../utils/fileKind';
 import { useI18n } from '../i18n';
@@ -20,12 +20,18 @@ import { useI18n } from '../i18n';
  * - 面板可拖动（标题栏 / 底栏空白区按住拖移）；模式切换走面板 UI（标题栏范围按钮 /
  *   底栏切换按钮；Workbench 侧 Ctrl+F / Ctrl+P 开面板时已带入对应模式）
  */
-const props = defineProps<{ mode: 'file' | 'global'; canReplace?: boolean }>();
+/** captureSel = 「仅限选区」的选区快照源（同步读当前引擎真实选区，CM 系引擎实现；
+ *  .mh/阅读态无此能力 → undefined → 面板按 null 处理并禁用选区范围） */
+const props = defineProps<{
+  mode: 'file' | 'global';
+  canReplace?: boolean;
+  captureSel?: () => { from: number; to: number } | null;
+}>();
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'update:mode', m: 'file' | 'global'): void;
-  (e: 'goto', line: number, kw?: string, caseSensitive?: boolean, matchIndex?: number): void;
-  (e: 'find', keyword: string, caseSensitive: boolean): void;
+  (e: 'goto', line: number, kw?: string, opts?: Partial<FindOptions>): void;
+  (e: 'find', keyword: string, opts: FindOptions): void;
   /** 替换请求：区间计算与落盘在 Workbench（那里同时持有 tab.content 与引擎句柄） */
   (e: 'replace', req: ReplaceRequest): void;
 }>();
@@ -45,20 +51,80 @@ const panelRef = ref<HTMLElement | null>(null);
 /** 结果列表滚动容器（.hub-body）：键盘切换命中时把选中行滚进视口 */
 const bodyRef = ref<HTMLElement | null>(null);
 
-// ================= 文件内查找 =================
+// ================= 文件内查找（正则 / 选区范围，坑5） =================
 interface Match {
   line: number;
   column: number; // 1-based 字符列
   text: string;
+  /** 行内可见切片（前 200 字符）的高亮段（预计算：正则模式一行多命中全部点亮） */
+  spans: { t: string; hit: boolean }[];
 }
+
+/** 文件内查找的正则开关（面板态，与全局搜索的 search.isRegex 互不相干；
+ *  .mh/阅读态由 canReplace 置灰锁定为 false，此时与既有纯文本行为完全一致） */
+const fileIsRegex = ref(false);
+/** 「仅限选区」：命中必须完整落在选区快照内（坑5.4） */
+const inSelection = ref(false);
+/** 选区快照：唤起面板/切回文件模式/勾选瞬间抓取（此刻 CM 还持着用户选区；
+ *  后续命中跳转会覆盖 CM 真实选区，不快照就再也拿不回）。面板关闭/切文档时置空 */
+const selSnap = ref<{ from: number; to: number } | null>(null);
+
+/** 面板 → 引擎/替换的统一查找口径（与 mdReplace.collectLineHits 完全同参） */
+function buildOpts(matchIndex?: number): FindOptions {
+  const opts: FindOptions = {
+    caseSensitive: caseSensitive.value,
+    isRegex: fileIsRegex.value,
+    selectionRange: inSelection.value ? selSnap.value : null,
+  };
+  if (matchIndex !== undefined) opts.matchIndex = matchIndex;
+  return opts;
+}
+
+/** 勾选「仅限选区」：优先用已有快照，没有再现场抓一次（用户先选中再开面板的场景）；
+ *  仍取不到 = 当前无选区，提示后保持未勾选。翻面由下方 watch 统一重发 find */
+function toggleInSelection(): void {
+  if (!inSelection.value) {
+    const sel = selSnap.value ?? props.captureSel?.() ?? null;
+    if (!sel) {
+      editor.showToast(t('search.noSelection'), 'info');
+      return;
+    }
+    selSnap.value = sel;
+  }
+  inSelection.value = !inSelection.value;
+}
+
+/** 正则语法即时校验（不进防抖）：非法时列表天然为空，但提示语要说清是语法错而非无命中（坑5.1） */
+const regexInvalid = computed(
+  () =>
+    props.mode === 'file' &&
+    fileIsRegex.value &&
+    keyword.value.length > 0 &&
+    tryCompileRegex(keyword.value, caseSensitive.value) === null,
+);
 
 /** 对当前文档内容做行级匹配（复用 tab.content，与编辑器内容实时同步）；
  *  mh（富文本）标签的 content 是 HTML 源码，按源码匹配会命中标签属性——
  *  改用去标签纯文本（口径 = 富文本引擎 TreeWalker 文本节点 join，见 utils/htmlText.ts）。
- *  关键词经 matchKw/matchCase 防抖代入（150ms，P2-30）：超大文档每次按键全量
+ *  匹配统一委托 collectLineHits（唯一真相源：纯文本/正则/选区过滤/2000 熔断全在 mdReplace），
+ *  面板序号、引擎高亮序号、替换序号因此天然一致。
+ *  查找口径经 match* 防抖影子代入（150ms，P2-30）：超大文档每次按键全量
  *  split+scan 会卡输入，防抖窗口内连续键入只算最后一次 */
 const matchKw = ref('');
 const matchCase = ref(false);
+const matchIsRegex = ref(false);
+const matchInSel = ref(false);
+const matchSelSnap = ref<{ from: number; to: number } | null>(null);
+
+/** 防抖影子代入：把当前查找口径（含正则/选区）快照进匹配态，列表随之重算 */
+function applyMatchShadows(): void {
+  matchKw.value = keyword.value;
+  matchCase.value = caseSensitive.value;
+  matchIsRegex.value = fileIsRegex.value;
+  matchInSel.value = inSelection.value;
+  matchSelSnap.value = inSelection.value ? selSnap.value : null;
+}
+
 const fileMatches = computed<Match[]>(() => {
   if (props.mode !== 'file') return [];
   const tab = tabs.activeTab;
@@ -66,24 +132,43 @@ const fileMatches = computed<Match[]>(() => {
   if (!tab || kw.length === 0) return [];
   const isMh = tab.kind === 'mh';
   const src = isMh ? htmlPlainText(tab.content) : tab.content;
-  const hay = matchCase.value ? src : src.toLowerCase();
-  const needle = matchCase.value ? kw : kw.toLowerCase();
+  const hits = collectLineHits(src, kw, {
+    caseSensitive: matchCase.value,
+    isRegex: matchIsRegex.value,
+    selectionRange: matchInSel.value ? matchSelSnap.value : null,
+  });
+  // 同一行多命中共享一次切段（spans 预计算，模板不再逐行扫描）
+  const byLine = new Map<number, LineHit[]>();
+  for (const h of hits) {
+    const list = byLine.get(h.line);
+    if (list) list.push(h);
+    else byLine.set(h.line, [h]);
+  }
   const out: Match[] = [];
-  const lines = src.split('\n');
-  const hayLines = hay.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = hayLines[i];
-    let from = 0;
-    while (true) {
-      const at = line.indexOf(needle, from);
-      if (at < 0) break;
-      out.push({ line: i + 1, column: at + 1, text: lines[i].slice(0, 200) });
-      from = at + Math.max(1, needle.length); // 空串防御：强制推进
-    }
-    if (out.length >= 2000) break; // 上限兜底
+  for (const lineHits of byLine.values()) {
+    const text = lineHits[0].lineText.slice(0, 200);
+    const spans = spansForLine(lineHits, text);
+    for (const h of lineHits) out.push({ line: h.line, column: h.column, text, spans });
   }
   return out;
 });
+
+/** 把一行的命中映射进可见切片（截 200 字符）：命中区间与切片求交后切段，
+ *  整体落在切片外的命中不点亮（超长行只显示前 200 字符，与既有口径一致） */
+function spansForLine(hits: LineHit[], text: string): { t: string; hit: boolean }[] {
+  const out: { t: string; hit: boolean }[] = [];
+  let cursor = 0;
+  for (const h of hits) {
+    const s = Math.max(cursor, Math.min(h.column - 1, text.length));
+    const e = Math.min(h.column - 1 + h.length, text.length);
+    if (s >= e) continue;
+    if (s > cursor) out.push({ t: text.slice(cursor, s), hit: false });
+    out.push({ t: text.slice(s, e), hit: true });
+    cursor = e;
+  }
+  if (cursor < text.length) out.push({ t: text.slice(cursor), hit: false });
+  return out.length ? out : [{ t: text, hit: false }];
+}
 
 /** 文件内匹配防抖调度（P2-30）：150ms 后代入当前关键词/大小写并重算列表，算完定位第一处。
  *  高亮（emit find）仍即时——引擎侧便宜且用户预期即时反馈；贵的是全文档 split+scan */
@@ -95,8 +180,7 @@ function scheduleMatch(): void {
   matchLanded = false;
   matchTimer = setTimeout(() => {
     matchTimer = null;
-    matchKw.value = keyword.value;
-    matchCase.value = caseSensitive.value;
+    applyMatchShadows();
     matchLanded = true;
     void nextTick(() => gotoFile(0)); // 列表重算后定位第一处
   }, 150);
@@ -107,8 +191,7 @@ function flushMatch(): void {
     clearTimeout(matchTimer);
     matchTimer = null;
   }
-  matchKw.value = keyword.value;
-  matchCase.value = caseSensitive.value;
+  applyMatchShadows();
 }
 /** 防抖窗口内的首次导航：先落位第一处（返回 true = 已消费本次导航） */
 function landIfPending(): boolean {
@@ -142,7 +225,7 @@ function gotoFile(idx: number): void {
   const m = fileMatches.value[idx];
   const tab = tabs.activeTab;
   if (!m || !tab) return;
-  emit('goto', m.line, keyword.value, caseSensitive.value, idx);
+  emit('goto', m.line, keyword.value, buildOpts(idx));
   tabs.updateTab(tab.id, { cursorLine: m.line });
 }
 
@@ -159,13 +242,34 @@ function filePrev(): void {
   gotoFile(fileCur.value);
 }
 
-// 关键词/大小写变化（file 模式）：重置到第一处并立即上抛高亮态；匹配列表防抖重算
-watch([keyword, caseSensitive], () => {
+// 查找口径变化（关键词/大小写/正则/选区，file 模式）：重置到第一处并立即上抛高亮态；匹配列表防抖重算
+watch([keyword, caseSensitive, fileIsRegex, inSelection], () => {
   if (props.mode !== 'file') return;
   fileCur.value = 0;
-  emit('find', keyword.value, caseSensitive.value);
+  emit('find', keyword.value, buildOpts());
   scheduleMatch();
 });
+
+// 可替换范围失效（切到 .mh/阅读态/只读锁）：正则与选区都是编辑态专属能力，一并退场
+// （至少一个开关翻面即触发上面的 watch 重发 find，把引擎里的正则/选区态冲干净）
+watch(
+  () => props.canReplace,
+  (ok) => {
+    if (ok) return;
+    fileIsRegex.value = false;
+    inSelection.value = false;
+    selSnap.value = null;
+  },
+);
+
+// 切文档：旧选区偏移对新文档毫无意义，退回全文档范围（翻面即触发上面的 watch 重发 find）
+watch(
+  () => tabs.activeId,
+  () => {
+    if (inSelection.value) inSelection.value = false;
+    selSnap.value = null;
+  },
+);
 
 // ================= 全局搜索 =================
 let runTimer: number | undefined;
@@ -227,26 +331,7 @@ const groups = computed<[string, GroupHit[]][]>(() => {
   return Array.from(map.entries());
 });
 
-/** 文件内查找：按关键词全部出现位置切段（区分大小写跟随当前开关） */
-function kwSegs(text: string): { t: string; hit: boolean }[] {
-  const kw = keyword.value;
-  if (!kw) return [{ t: text, hit: false }];
-  const hay = caseSensitive.value ? text : text.toLowerCase();
-  const needle = caseSensitive.value ? kw : kw.toLowerCase();
-  const out: { t: string; hit: boolean }[] = [];
-  let from = 0;
-  while (true) {
-    const at = hay.indexOf(needle, from);
-    if (at < 0) {
-      out.push({ t: text.slice(from), hit: false });
-      break;
-    }
-    if (at > from) out.push({ t: text.slice(from, at), hit: false });
-    out.push({ t: text.slice(at, at + needle.length), hit: true });
-    from = at + Math.max(1, needle.length);
-  }
-  return out;
-}
+
 
 /** 选中项滚动到可见 */
 watch(selIdx, async () => {
@@ -290,7 +375,7 @@ async function openHit(hit: SearchHit) {
     // 三种模式均可定位（阅读态走 data-line 锚点）；
     // 关键词同步传入做高亮；正则/空查询传 ''（= 清除残留高亮）
     const kw = search.isRegex || !search.query.trim() ? '' : search.query.trim();
-    emit('goto', hit.line, kw, search.caseSensitive);
+    emit('goto', hit.line, kw, { caseSensitive: search.caseSensitive, isRegex: false });
     tabs.updateTab(tab.id, { cursorLine: hit.line });
   } catch (err) {
     editor.showToast(err instanceof Error ? err.message : String(err), 'error');
@@ -310,15 +395,18 @@ function toggleMode(): void {
 watch(
   () => props.mode,
   (m, old) => {
-    // 离开 file 模式清掉文件内高亮；进入 file 模式回放当前关键词
-    if (old === 'file' && m !== 'file') emit('find', '', false);
+    // 离开 file 模式清掉文件内高亮（含选区范围装饰：不带 selectionRange 的清空请求）
+    if (old === 'file' && m !== 'file') emit('find', '', { caseSensitive: false, isRegex: false, selectionRange: null });
     if (m === 'file' && keyword.value) {
       fileCur.value = 0;
+      // 回到 file 模式 = 一次「唤起」：重抓选区快照（坑5.4——全局模式里点命中跳转
+      // 已覆盖 CM 真实选区，旧快照作废）；抓不到就地解除「仅限选区」
+      selSnap.value = props.captureSel?.() ?? null;
+      if (!selSnap.value) inSelection.value = false;
       // 模式切换是一次性动作：关键词立即代入（不走 150ms 防抖），保证回放定位准确
-      matchKw.value = keyword.value;
-      matchCase.value = caseSensitive.value;
+      applyMatchShadows();
       matchLanded = true;
-      emit('find', keyword.value, caseSensitive.value);
+      emit('find', keyword.value, buildOpts());
       void nextTick(() => gotoFile(0));
     }
     // 进入 global 模式：关键词带入并立即检索（有关键词时）
@@ -410,8 +498,10 @@ onBeforeUnmount(() => {
   if (matchTimer) clearTimeout(matchTimer);
 });
 
-// 打开面板即聚焦输入框（全局模式可能有上次关键词，全选便于直接覆盖输入）
+// 打开面板：先抓选区快照（坑5.4——此刻 CM 还持着用户选区，下一行 focus 就跳走了），
+// 再聚焦输入框（全局模式可能有上次关键词，全选便于直接覆盖输入）
 onMounted(() => {
+  selSnap.value = props.captureSel?.() ?? null;
   ipt.value?.focus();
   ipt.value?.select();
 });
@@ -431,8 +521,8 @@ const switchLabel = computed(() => (props.mode === 'file' ? t('search.switchToGl
 const replaceWith = ref('');
 
 /**
- * 发出替换请求：关键词、大小写、命中序号都由面板带过去——面板是命中列表的真相源，
- * Workbench 只按同一口径算出文档偏移并交引擎落盘（引擎 dispatch → on-change → markDirty → 自动保存）。
+ * 发出替换请求：关键词、大小写、正则/选区口径、命中序号都由面板带过去——面板是命中列表的
+ * 真相源，Workbench 只按同一口径算出文档偏移并交引擎落盘（引擎 dispatch → on-change → markDirty → 自动保存）。
  * 「替换当前」后面板留在原序号：列表随 tab.content 重算，同序号自然指向下一处，越界则回绕。
  */
 function doReplace(mode: ReplaceRequest['mode']): void {
@@ -442,6 +532,8 @@ function doReplace(mode: ReplaceRequest['mode']): void {
     keyword: keyword.value,
     replacement: replaceWith.value,
     caseSensitive: caseSensitive.value,
+    isRegex: fileIsRegex.value,
+    selectionRange: inSelection.value ? selSnap.value : null,
     index: fileCur.value,
   });
   if (mode === 'all') return;
@@ -486,6 +578,29 @@ const switchKey = computed(() => `${modKey()} + ${props.mode === 'file' ? 'P' : 
         @keydown.up.prevent="onUp"
       />
       <button class="opt" :class="{ on: caseSensitive }" :title="t('search.caseSensitive')" @click="caseSensitive = !caseSensitive">Aa</button>
+      <!-- 坑5：文件内正则与「仅限选区」都是编辑态专属能力，随 canReplace 置灰（.mh/阅读态不可用） -->
+      <button
+        v-if="mode === 'file'"
+        class="opt"
+        :class="{ on: fileIsRegex }"
+        :disabled="!canReplace"
+        :title="t('search.regex')"
+        @click="fileIsRegex = !fileIsRegex"
+      >
+        .*
+      </button>
+      <button
+        v-if="mode === 'file'"
+        class="opt"
+        :class="{ on: inSelection }"
+        :disabled="!canReplace"
+        :title="t('search.inSelection')"
+        @click="toggleInSelection"
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M3.5 3.5h9v9h-9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 1.8" />
+        </svg>
+      </button>
       <button
         v-if="mode === 'global'"
         class="opt"
@@ -531,6 +646,7 @@ const switchKey = computed(() => `${modKey()} + ${props.mode === 'file' ? 'P' : 
       <template v-if="mode === 'file'">
         <p v-if="!tabs.activeTab" class="hint center">{{ t('search.openDocFirst') }}</p>
         <p v-else-if="!keyword" class="hint center">{{ t('search.startTyping') }}</p>
+        <p v-else-if="regexInvalid" class="hint center err">{{ t('search.invalidRegex') }}</p>
         <p v-else-if="!fileMatches.length" class="hint center">{{ t('search.noMatch') }}</p>
         <button
           v-for="(m, i) in fileMatches"
@@ -543,7 +659,7 @@ const switchKey = computed(() => `${modKey()} + ${props.mode === 'file' ? 'P' : 
         >
           <span class="line-no">L{{ m.line }}</span>
           <span class="line-text">
-            <template v-for="(s, si) in kwSegs(m.text)" :key="si">
+            <template v-for="(s, si) in m.spans" :key="si">
               <mark v-if="s.hit">{{ s.t }}</mark>
               <template v-else>{{ s.t }}</template>
             </template>

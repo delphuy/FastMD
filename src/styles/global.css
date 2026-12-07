@@ -932,6 +932,15 @@ mark.mk-pv-find {
   border-radius: 2px;
   padding: 0;
 }
+/* 「仅限选区」范围标记（坑5.4）：独立于命中装饰的 CM Decoration，勾选期间长期在场。
+   与当前命中同思路——不铺底色（铺了会盖住引擎真实选区），用一条细虚线下划线圈出快照区间，
+   色值复用当前命中 token，亮暗主题自动跟随 */
+.mk-find-scope-sel {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--mk-find-cur-bg);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
 /* 当前命中：不铺底色，让引擎的真实选区（--mk-cm-sel）露出来，只用一条橙色下划线标出"就是这一条"。
    铺底会把选区整个盖住（实测 mark 的 background 画在选区层之上），观感退回"看不出选中" */
 .mk-cm-find-cur {

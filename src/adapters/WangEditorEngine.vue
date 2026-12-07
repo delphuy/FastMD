@@ -23,6 +23,7 @@ import '@wangeditor/editor/dist/css/style.css';
 import { savePastedImage } from '../api/imageApi';
 import type { EditorMode, ReadLayout, ThemeKind } from '../api/types';
 import type { EditorCtxPayload } from './IMarkdownEngine';
+import type { FindOptions } from '../utils/mdReplace';
 import type { OutlineItem } from '../stores/editorStore';
 import { useI18n } from '../i18n';
 import { modKey, altHint } from '../utils/keyHint';
@@ -606,16 +607,19 @@ function refreshHighlight(): void {
   }
 }
 
-function highlight(keyword: string, caseSensitive?: boolean): void {
+// 坑5.5：.mh 是 Slate 富文本，无纯文本偏移模型——isRegex/matchIndex/selectionRange 一并忽略，
+// 只支持纯文本 + 大小写两档（面板侧正则/选区按钮对 .mh 已随 canReplace 置灰）
+function highlight(keyword: string, opts?: Partial<FindOptions>): void {
   const kw = keyword ?? '';
   if (!kw) {
     clearHighlight();
     return;
   }
+  const caseSensitive = opts?.caseSensitive ?? false;
   const reg = hlRegistry();
   if (!reg || !HLCtor) return;
-  if (!findState || findState.kw !== kw || findState.cs !== !!caseSensitive) {
-    findState = { kw, cs: !!caseSensitive, ranges: [] };
+  if (!findState || findState.kw !== kw || findState.cs !== caseSensitive) {
+    findState = { kw, cs: caseSensitive, ranges: [] };
     findCurIndex = -1;
   }
   refreshHighlight();

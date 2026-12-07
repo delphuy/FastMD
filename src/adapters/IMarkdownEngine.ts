@@ -13,6 +13,7 @@ import type { EditorMode, ThemeKind } from '../api/types';
 import type { OutlineItem } from '../stores/editorStore';
 import type { TableOp } from '../utils/mdTable';
 import type { BlockFormatKind } from '../utils/mdLineFormat';
+import type { FindOptions } from '../utils/mdReplace';
 
 export type { EditorMode, OutlineItem, ThemeKind };
 
@@ -49,9 +50,15 @@ export interface CommonEngineHandle {
   /** 在光标处插入文本 */
   insert(text: string): void;
   /** 文件内查找高亮：编辑/分栏态 CM6 装饰 + 阅读态预览 mark；空关键词 = 清除。
-   *  matchIndex = 当前命中序号（搜索面板列表口径），CM 系引擎据此强化标记并落成真实选区；
-   *  富文本引擎忽略该参数，改用 scrollToMatch 定位 */
-  highlight(keyword: string, caseSensitive?: boolean, matchIndex?: number): void;
+   *  opts.caseSensitive = 大小写敏感（缺省 false）；
+   *  opts.isRegex = 正则模式（仅 CM 系引擎支持；.mh 富文本无纯文本偏移模型，忽略该开关按纯文本匹配）；
+   *  opts.matchIndex = 当前命中序号（搜索面板列表口径），CM 系引擎据此强化标记并落成真实选区；
+   *  opts.selectionRange = 「仅限选区」快照区间，CM 系引擎据此画范围装饰并只统计区间内命中（坑5.4）；
+   *  富文本引擎忽略 isRegex/matchIndex/selectionRange，改用 scrollToMatch 定位 */
+  highlight(keyword: string, opts?: Partial<FindOptions>): void;
+  /** 「仅限选区」的选区快照源：返回当前真实选区（空选区/无编辑器实例 = null）。
+   *  仅 CM 系引擎实现；.mh 与阅读态取不到，调用方据此禁用「仅限选区」 */
+  getSelectionRange?(): { from: number; to: number } | null;
   /** 清除全部查找高亮 */
   clearHighlight(): void;
   /** 滚动到第 index 个查找命中并标记为当前命中（可选能力，仅富文本引擎实现——

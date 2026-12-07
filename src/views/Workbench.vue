@@ -89,7 +89,7 @@ import {
   type FormatId, type HeadingId, type WrapActionId,
 } from '../utils/mdActions';
 import type { BlockFormatKind } from '../utils/mdLineFormat';
-import { findMatchRanges, replaceAll, type ReplaceRequest } from '../utils/mdReplace';
+import { expandReplacement, findMatchAt, replaceAll, type FindOptions, type ReplaceRequest } from '../utils/mdReplace';
 import { TEMPLATES, type MdTemplate } from '../utils/markdownTemplate';
 import { debounce } from '../utils/common';
 import { isPathInside, isWinStylePath } from '../utils/pathJoin';
@@ -1547,23 +1547,25 @@ function onOpenLink(href: string) {
 /** 文件内定位（搜索面板文件内查找 / 全局搜索命中跳转共用）：直调引擎按行滚动（三态通用）。
  *  kw 约定：undefined = 不动当前高亮；'' = 清除；非空 = 设置高亮。
  *  （面板每次跳转都会 emit goto，若 goto 无条件清除会秒删 emit('find') 刚画的高亮）
- *  matchIndex（第 4 参）= 当前命中序号，只有文件内查找带；全局命中跳转跨文件，没有序号 */
-function gotoLine(line: number, kw?: string, cs = false, matchIndex?: number) {
+ *  opts = 查找口径（大小写/正则/选区范围/当前命中序号），只有文件内查找带；
+ *  全局命中跳转跨文件，只带大小写口径、没有序号 */
+function gotoLine(line: number, kw?: string, opts?: Partial<FindOptions>) {
   cancelScrollRestore(); // 同上：点击搜索结果时切档的滚动恢复与本次定位同 tick，必须让位
   engineRef.value?.scrollToLine(line);
   // CM 系（md / code）：序号随 highlight 一起下发，当前命中强化标记 + 落成真实选区
   if (kw !== undefined) {
-    if (kw) engineRef.value?.highlight(kw, cs, matchIndex);
+    if (kw) engineRef.value?.highlight(kw, opts);
     else engineRef.value?.clearHighlight();
   }
   // mh（富文本引擎）：不吃 matchIndex，需在 highlight 重算 Range 后按序号单独标记 + 定位
-  if (isMhTab.value && matchIndex != null) engineRef.value?.scrollToMatch?.(matchIndex);
+  if (isMhTab.value && opts?.matchIndex != null) engineRef.value?.scrollToMatch?.(opts.matchIndex);
   editor.cursorLine = line;
 }
 
-/** Ctrl+F 查找条状态 → 引擎高亮（编辑/分栏 CM6 装饰 + 阅读态预览 mark） */
-function onFind(keyword: string, caseSensitive: boolean) {
-  engineRef.value?.highlight(keyword, caseSensitive);
+/** Ctrl+F 查找条状态 → 引擎高亮（编辑/分栏 CM6 装饰 + 阅读态预览 mark；
+ *  opts 含正则与选区口径：CM 系全部生效，阅读态预览只取大小写） */
+function onFind(keyword: string, opts: FindOptions) {
+  engineRef.value?.highlight(keyword, opts);
 }
 
 /** 可替换范围：只有 CodeMirror 系引擎（md / code / 文本）具备文本级替换。
@@ -1578,14 +1580,19 @@ const canReplace = computed(
     !tabs.activeTab.readLocked, // 锁定阅读：CM 过滤器会静默丢替换且引擎仍返回成功，必须前置禁入口
 );
 
-/** 全文替换：命中偏移在 tab.content 上算（与面板「第 k 处」同序同数），交引擎带 expect 校验落盘。
- *  引擎 dispatch 必带 docChanged → on-change → markDirty → 自动保存，不另开写盘支路 */
+/** 全文替换：命中偏移在 tab.content 上算（与面板「第 k 处」同序同数，正则模式含 $1/$& 展开），
+ *  交引擎带 expect 校验落盘。引擎 dispatch 必带 docChanged → on-change → markDirty → 自动保存，不另开写盘支路 */
 function onReplace(req: ReplaceRequest): void {
   const tab = tabs.activeTab;
   if (!tab || !canReplace.value) return;
   const engine = engineRef.value;
+  const opts: FindOptions = {
+    caseSensitive: req.caseSensitive,
+    isRegex: req.isRegex,
+    selectionRange: req.selectionRange ?? null,
+  };
   if (req.mode === 'all') {
-    const res = replaceAll(tab.content, req.keyword, req.replacement, req.caseSensitive);
+    const res = replaceAll(tab.content, req.keyword, req.replacement, opts);
     if (res.count === 0) {
       editor.showToast(t('search.replaceNone'), 'info');
       return;
@@ -1597,12 +1604,17 @@ function onReplace(req: ReplaceRequest): void {
     editor.showToast(t('search.replaceDone', { n: res.count }), 'success');
     return;
   }
-  const hit = findMatchRanges(tab.content, req.keyword, req.caseSensitive)[req.index];
+  // 单发替换：按面板同一口径取第 req.index 处命中（findMatchAt 内部复用 collectLineHits）
+  const hit = findMatchAt(tab.content, req.keyword, opts, req.index);
   if (!hit) {
     editor.showToast(t('search.replaceNone'), 'info');
     return;
   }
-  if (!engine?.replaceRange?.(hit.from, hit.to, req.replacement, tab.content.slice(hit.from, hit.to))) {
+  const from = hit.lineStart + hit.column - 1;
+  const to = from + hit.length;
+  // 正则模式展开 $1..$9/$&/$$（缺组替换为空串）；纯文本模式 $ 按字面量（坑5.3）
+  const piece = req.isRegex && hit.match ? expandReplacement(hit.match, req.replacement) : req.replacement;
+  if (!engine?.replaceRange?.(from, to, piece, tab.content.slice(from, to))) {
     editor.showToast(t('search.replaceStale'), 'info');
   }
 }
@@ -1616,6 +1628,12 @@ function openGlobalSearch() {
 function closeHub() {
   search.close();
   engineRef.value?.clearHighlight();
+}
+
+/** 选区快照源（坑5.4）：面板 onMounted / 勾选「仅限选区」/ 切回文件模式时同步抓当前引擎选区。
+ *  CM 系引擎返回真实选区偏移；.mh/阅读态引擎未实现 → null（面板据此禁用选区范围） */
+function captureFindSel(): { from: number; to: number } | null {
+  return engineRef.value?.getSelectionRange?.() ?? null;
 }
 
 // ---------- 标签 ↔ 文件树联动：切换标签时工作区选中态跟随（展开祖先 + 滚动到可见） ----------
@@ -3227,6 +3245,7 @@ watch(() => editor.mode, (m) => {
       v-if="search.visible"
       :mode="hubMode"
       :can-replace="canReplace"
+      :capture-sel="captureFindSel"
       @update:mode="hubMode = $event"
       @close="closeHub"
       @goto="gotoLine"

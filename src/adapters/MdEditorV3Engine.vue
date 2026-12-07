@@ -24,6 +24,7 @@ import type { OutlineItem } from '../stores/editorStore';
 import type { EditorCtxPayload, ParaSourcePayload } from './IMarkdownEngine';
 import { setCurrentDocDir, setupMdRenderer, renderMermaidSvg } from './mdRendererConfig';
 import { setCmFind } from './findHighlight';
+import type { FindOptions } from '../utils/mdReplace';
 import { captureScrollTop, restoreScrollTop } from './scrollRestore';
 import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable } from '../utils/mdTable';
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
@@ -577,16 +578,25 @@ function applyPreviewMarks(keyword: string, caseSensitive: boolean): void {
 let lastFind: { keyword: string; caseSensitive: boolean } | null = null;
 
 /** 设置查找高亮（编辑态 CM 无视图时返回 false，属正常，由预览侧承担）。
- *  matchIndex = 当前命中序号：CM 侧据此强化标记并落成真实选区；
- *  阅读态预览的 mark 走 DOM 文本节点，序号与面板的源码序号不同口径，故不参与 */
-function highlight(keyword: string, caseSensitive = false, matchIndex?: number): void {
+ *  opts = 查找口径（见 IMarkdownEngine.highlight）：isRegex/matchIndex/selectionRange
+ *  仅 CM 侧生效，与 mdReplace.collectLineHits 同一口径；-1 序号 = 只画高亮不定位 */
+function highlight(keyword: string, opts?: Partial<FindOptions>): void {
+  const caseSensitive = opts?.caseSensitive ?? false;
   lastFind = keyword ? { keyword, caseSensitive } : null;
   // ★ 派发给自己的视图：三引擎常驻后 md 与代码引擎的 CM 实例会同时存活，
   //   旧的「模块级活跃视图」指针会被后挂载者占走，高亮就落到看不见的那个实例上
   const view = (editorRef.value as unknown as EditorWithView | null)?.getEditorView?.() as unknown as
     | EditorView
     | null;
-  setCmFind(view, { keyword, caseSensitive, matchIndex });
+  setCmFind(view, {
+    keyword,
+    caseSensitive,
+    isRegex: opts?.isRegex ?? false,
+    matchIndex: opts?.matchIndex ?? -1,
+    selectionRange: opts?.selectionRange ?? null,
+  });
+  // 预览 mark 只做纯文本匹配：阅读态没有正则/选区偏移语义
+  // （面板在阅读态对正则/选区已置灰，canReplace 守门保证不会带着 isRegex 进阅读态）
   if (keyword) applyPreviewMarks(keyword, caseSensitive);
   else clearPreviewMarks();
 }
@@ -594,6 +604,17 @@ function highlight(keyword: string, caseSensitive = false, matchIndex?: number):
 /** 清除全部查找高亮 */
 function clearHighlight(): void {
   highlight('');
+}
+
+/** 「仅限选区」的选区快照源（坑5.4）：当前 CM 真实选区；空选区/无视图 = null。
+ *  面板在唤起/勾选瞬间抓快照——命中跳转会覆盖真实选区，不抓就再也拿不回用户原选区 */
+function getSelectionRange(): { from: number; to: number } | null {
+  const view = (editorRef.value as unknown as EditorWithView | null)?.getEditorView?.() as unknown as
+    | EditorView
+    | null;
+  if (!view) return null;
+  const sel = view.state.selection.main;
+  return sel.empty ? null : { from: Math.min(sel.from, sel.to), to: Math.max(sel.from, sel.to) };
 }
 
 /**
@@ -1486,6 +1507,7 @@ defineExpose({
   isPageFullscreen,
   highlight,
   clearHighlight,
+  getSelectionRange,
   exportPdf,
   getExportPreviewHtml,
   getCopyPreviewHtml,

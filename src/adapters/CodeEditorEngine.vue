@@ -11,6 +11,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 
 import { mkFindExtension, setCmFind } from './findHighlight';
+import type { FindOptions } from '../utils/mdReplace';
 import { focusLineExtension, setFocusMode, setFocusScope } from './cmFocusLine';
 import { typewriterExtension, setTypewriterMode } from './cmTypewriter';
 import { captureScrollTop, restoreScrollTop } from './scrollRestore';
@@ -240,9 +241,15 @@ function onContextMenu(e: MouseEvent): void {
   emit('editorContext', { x: e.clientX, y: e.clientY, inTable: false, wideAlignable: false, engine: 'code' });
 }
 
-/** 查找高亮：matchIndex = 当前命中序号（搜索面板列表口径），带上时强化标记并落成真实选区 */
-function highlight(keyword: string, caseSensitive = false, matchIndex?: number): void {
-  setCmFind(view, { keyword, caseSensitive, matchIndex });
+/** 查找高亮：opts 见 IMarkdownEngine.highlight（正则/序号/选区的口径统一在 mdReplace） */
+function highlight(keyword: string, opts?: Partial<FindOptions>): void {
+  setCmFind(view, {
+    keyword,
+    caseSensitive: opts?.caseSensitive ?? false,
+    isRegex: opts?.isRegex ?? false,
+    matchIndex: opts?.matchIndex ?? -1, // -1 = 只画高亮不定位
+    selectionRange: opts?.selectionRange ?? null,
+  });
 }
 
 /** 替换一处（偏移以全文为基准，与 tab.content 同源）；先比对 expect 再动手 */
@@ -268,7 +275,14 @@ function replaceDocText(nextText: string, baseText: string): boolean {
 }
 
 function clearHighlight(): void {
-  setCmFind(view, { keyword: '', caseSensitive: false });
+  setCmFind(view, { keyword: '', caseSensitive: false, isRegex: false, selectionRange: null });
+}
+
+/** 「仅限选区」的选区快照源（坑5.4）：当前 CM 真实选区；空选区/未挂载 = null */
+function getSelectionRange(): { from: number; to: number } | null {
+  if (!view) return null;
+  const sel = view.state.selection.main;
+  return sel.empty ? null : { from: Math.min(sel.from, sel.to), to: Math.max(sel.from, sel.to) };
 }
 
 /** 按标签保存/恢复滚动位置（引擎常驻 v-show：隐藏会清 0，位置得由上层存） */
@@ -301,7 +315,7 @@ function readingProgress(): number {
 }
 
 defineExpose({
-  scrollToLine, insert, copyScopeText, highlight, clearHighlight,
+  scrollToLine, insert, copyScopeText, highlight, clearHighlight, getSelectionRange,
   replaceRange, replaceDocText, captureScroll, restoreScroll,
   scrollToTop, smoothBackToTop, readingProgress,
 });
