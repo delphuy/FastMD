@@ -188,4 +188,22 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"focusScope\":\"line\""));
     }
+
+    /// 打字机模式：旧 settings.json 没有该键时必须回退「关」（升级零行为变化），
+    /// bool 走容器级 serde default，无需逐字段标注
+    #[test]
+    fn missing_typewriter_mode_falls_back_to_false() {
+        let legacy: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(!legacy.typewriter_mode, "旧配置缺键时打字机模式默认关闭");
+        assert!(!AppSettings::default().typewriter_mode, "出厂默认关闭");
+    }
+
+    /// typewriterMode camelCase 往返：前端写 true 存读不变形（键名随 rename_all）
+    #[test]
+    fn typewriter_mode_roundtrips_camel_case() {
+        let s: AppSettings = serde_json::from_str(r#"{"typewriterMode":true}"#).unwrap();
+        assert!(s.typewriter_mode);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"typewriterMode\":true"));
+    }
 }

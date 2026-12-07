@@ -952,6 +952,14 @@ mark.mk-pv-find {
   opacity: 0.75;
 }
 
+/* ---- 打字机模式（设置-编辑器「打字机模式」）：内容底部留白 ----
+   由 cmTypewriter.ts 在开关开启时挂到 CM 的 contentDOM（.cm-content）上、
+   关闭时移除。文档末尾没有这段滚动空间，末行永远滚不到视口中心；
+   50vh ≈ 视口一半，恰好覆盖「末行中心对齐视口中心」所需的最大滚动余量 */
+.mk-typewriter-pad {
+  padding-bottom: 50vh;
+}
+
 /* ---- md 预览代码块高亮（highlight.js token 配色，GitHub Light/Dark 官方色值）----
    内核 md-editor-v3 v7 的 hljs 与 mermaid/katex 同为 instance 机制：mdRendererConfig.ts
    已静态注册本地 hljs 11.12.0，内核不再从 unpkg CDN 注入 script 与 github 主题 link，

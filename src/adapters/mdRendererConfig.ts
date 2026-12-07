@@ -167,6 +167,7 @@ hljs.registerLanguage('coffeescript', coffeescript);
 import { mkFindExtension } from './findHighlight';
 import { headingLineExtension } from './cmHeadingLine';
 import { focusLineExtension } from './cmFocusLine';
+import { typewriterExtension } from './cmTypewriter';
 import { lineNumberAttrExtension } from './cmLineNumber';
 import { isMac } from '../utils/keyHint';
 import { joinRelPath } from '../utils/pathJoin';
@@ -446,13 +447,14 @@ export function setupMdRenderer(): void {
         }
       });
     },
-    // ---- CM6 扩展注入：文件内查找关键词高亮 + # 标题行装饰 + 专注模式淡出（编辑/分栏态） ----
+    // ---- CM6 扩展注入：文件内查找关键词高亮 + # 标题行装饰 + 专注模式淡出 + 打字机视口居中（编辑/分栏态） ----
     codeMirrorExtensions(extensions) {
       return [
         ...extensions,
         { type: 'mk-find-highlight', extension: mkFindExtension },
         { type: 'mk-heading-line', extension: headingLineExtension },
         { type: 'mk-focus-line', extension: focusLineExtension },
+        { type: 'mk-typewriter', extension: typewriterExtension },
         { type: 'mk-line-number-attr', extension: lineNumberAttrExtension },
       ];
     },

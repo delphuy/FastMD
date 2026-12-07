@@ -535,6 +535,10 @@ const isPlainTextTab = computed(() => {
 const isMhTab = computed(() => tabs.activeTab?.kind === 'mh');
 /** Markdown 标签：由 md-editor-v3 引擎接管（与代码/富文本引擎并列常驻，见下方挂载注释） */
 const isMdTab = computed(() => tabs.activeTab?.kind === 'md');
+/** 打字机模式可用标签：仅 CM 系内核（md 编辑窗格 / code 引擎）。
+ *  .mh（wangEditor，无 CM 视口）与只读预览标签不消费该设置——顶栏快捷开关
+ *  置灰的对齐口径与 EditorCtxMenu 专注模式项一致 */
+const typewritable = computed(() => !tabs.activeIsPreview && (isMdTab.value || isCodeTab.value));
 /** 按激活标签种类路由到的引擎句柄（code/md/wang 三引擎并存时的统一出口）。
  *  ★ 预览类（docx/xlsx/image/pdf）必须显式返回 null：三引擎改为常驻后，
  *  隐藏的实例仍挂在 ref 上，路由错对象会让 Ctrl+F / 大纲跳转落到看不见的编辑器里
@@ -2811,6 +2815,7 @@ watch(() => editor.mode, (m) => {
       :sidebar-toggle-hidden="deskRailActive"
       :code-tab="isCodeTab"
       :no-split="isMhTab"
+      :typewritable="typewritable"
       :exportable="canExportHtml"
       :printable="canPrintPdf"
       :exporting="exportingWord"
@@ -2902,6 +2907,7 @@ watch(() => editor.mode, (m) => {
                   :theme="settings.themeMode"
                   :focus-mode="settings.settings.focusMode"
                   :focus-scope="settings.settings.focusScope"
+                  :typewriter-mode="settings.settings.typewriterMode"
                   :line-wrap="settings.settings.codeLineWrap"
                   :path="codeEditorPath"
                   @update:model-value="onCodeContentChange"
@@ -2926,6 +2932,7 @@ watch(() => editor.mode, (m) => {
                   :show-toolbar="settings.settings.showToolbar"
                   :focus-mode="settings.settings.focusMode"
                   :focus-scope="settings.settings.focusScope"
+                  :typewriter-mode="settings.settings.typewriterMode"
                   :show-line-numbers="settings.settings.showLineNumbers"
                   :scroll-sync="settings.settings.scrollSync"
                   :doc-path="mdEditorDocPath"

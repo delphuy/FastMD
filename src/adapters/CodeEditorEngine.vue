@@ -12,6 +12,7 @@ import { basicSetup } from 'codemirror';
 
 import { mkFindExtension, setCmFind } from './findHighlight';
 import { focusLineExtension, setFocusMode, setFocusScope } from './cmFocusLine';
+import { typewriterExtension, setTypewriterMode } from './cmTypewriter';
 import { captureScrollTop, restoreScrollTop } from './scrollRestore';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { codeDarkTheme, codeLightTheme } from './codeTheme';
@@ -32,6 +33,8 @@ const props = defineProps<{
   /** 自动换行（设置 codeLineWrap，默认关）：开则长行折到下一视觉行，关则横向滚动。
    *  md 内核的换行由 md-editor-v3 恒开，这一档只管本引擎（长 URL / 长日志此前会被截断） */
   lineWrap?: boolean;
+  /** 打字机模式（设置-编辑器，与 md 引擎同一开关）：光标行保持视口垂直居中 */
+  typewriterMode?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -96,6 +99,17 @@ watch(
   { immediate: true },
 );
 
+// 打字机模式：与专注开关同一流转（写模块级配置 + 空事务刷新）；插件在 update
+// 里消费「刚开启」的挂起居中，开关打开即把当前行滚到视口中央
+watch(
+  () => props.typewriterMode,
+  (on) => {
+    setTypewriterMode(!!on);
+    view?.dispatch({});
+  },
+  { immediate: true },
+);
+
 onMounted(() => {
   if (!rootRef.value) return;
   view = new EditorView({
@@ -105,6 +119,7 @@ onMounted(() => {
         basicSetup,
         mkFindExtension,
         focusLineExtension,
+        typewriterExtension,
         themeComp.of(props.theme === 'dark' ? codeDarkTheme : codeLightTheme),
         langComp.of([]),
         wrapComp.of(props.lineWrap ? EditorView.lineWrapping : []),

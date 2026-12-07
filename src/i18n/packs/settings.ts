@@ -91,6 +91,9 @@ export default {
         '仅对 Markdown 与代码编辑区生效：段落档以空行分块、整段保持清晰；行档只亮光标所在行。Markhtml（.mh）与阅读态始终按块级淡出，不受此项影响。',
       focusScopeParagraph: '段落（默认）',
       focusScopeLine: '行',
+      typewriterMode: '打字机模式',
+      typewriterModeHint:
+        '光标所在行始终保持在编辑区视口垂直居中，打字时内容自然上滚；文档末尾靠底部留白让末行也能居中。仅 Markdown 与代码编辑区生效，Markhtml（.mh）与阅读态不受影响。',
       showLineNumbers: '显示行号',
       showLineNumbersHint: 'Markdown 编辑窗格左侧显示一列行号（代码/HTML 标签本就自带）',
       editorEngine: '编辑内核（新建文件默认格式）',
@@ -281,6 +284,9 @@ export default {
         'Applies to Markdown and code editors only: Paragraph keeps the whole blank-line-delimited block bright; Line keeps only the caret line bright. Markhtml (.mh) and reading view always stay block-level and ignore this.',
       focusScopeParagraph: 'Paragraph (default)',
       focusScopeLine: 'Line',
+      typewriterMode: 'Typewriter mode',
+      typewriterModeHint:
+        'Keep the caret line vertically centered in the editor viewport so text scrolls up as you type; bottom padding lets the last line reach the center too. Markdown and code editors only; Markhtml (.mh) and reading view are unaffected.',
       showLineNumbers: 'Line numbers',
       showLineNumbersHint: 'Show a line-number column in the Markdown editor (code / HTML tabs already have one)',
       editorEngine: 'Editor kernel (default for new files)',

@@ -28,6 +28,7 @@ import { captureScrollTop, restoreScrollTop } from './scrollRestore';
 import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable } from '../utils/mdTable';
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
 import { setFocusMode, setFocusScope } from './cmFocusLine';
+import { setTypewriterMode } from './cmTypewriter';
 import { createReadFocus } from '../utils/readFocusBlock';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { useI18n } from '../i18n';
@@ -52,6 +53,10 @@ const props = defineProps<{
   /** 专注粒度（设置-编辑器「专注粒度」）：paragraph = 整块清晰（默认）/ line = 仅光标所在行清晰。
    *  只作用于编辑窗格（CM 行装饰）；阅读态按指针块、不受该档位影响 */
   focusScope?: 'paragraph' | 'line';
+  /** 打字机模式（设置-编辑器）：光标行保持编辑窗格视口垂直居中，打字时内容自然上滚。
+   *  扩展本体经 mdRendererConfig 的 codeMirrorExtensions 全局注入（坑 4 单次 config），
+   *  这里只写开关 + 空事务刷新；阅读态与 .mh 不消费该字段 */
+  typewriterMode?: boolean;
   /** 分栏态编辑区↔预览区滚动同步（设置-编辑器「滚动同步」，默认开）。
    *  传 false 时内核 scrollAuto 关闭——注意内核按滚动**比例**同步，
    *  编辑区与预览区行高不同会产生百像素级累积偏差（实测约 127px） */
@@ -760,6 +765,17 @@ watch(
   () => props.focusScope,
   (scope) => {
     setFocusScope(scope ?? 'paragraph');
+    getTableView()?.dispatch({});
+  },
+  { immediate: true },
+);
+
+// 打字机模式：与专注开关同一流转（写模块级配置 + 空事务刷新）；开关打开即由
+// cmTypewriter 插件把当前行滚到视口中央（扩展经 mdRendererConfig 全局注入）
+watch(
+  () => props.typewriterMode,
+  (on) => {
+    setTypewriterMode(!!on);
     getTableView()?.dispatch({});
   },
   { immediate: true },

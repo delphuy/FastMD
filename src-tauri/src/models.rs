@@ -313,6 +313,9 @@ pub struct AppSettings {
     /// 非法值由 settings_service::save 落回 "paragraph"；.mh 与阅读态不消费该字段
     #[serde(default = "default_focus_scope")]
     pub focus_scope: String,
+    /// 打字机模式：光标所在行始终保持在编辑器视口垂直居中（打字时视口滚动自动补偿）。
+    /// 仅作用于 md/code 的 CM 系编辑内核；.mh 与只读预览标签不消费该字段
+    pub typewriter_mode: bool,
     /// 显示行号：Markdown 编辑窗格左侧一列行号（data-ln 属性 + CSS 伪元素）
     pub show_line_numbers: bool,
     /// ←/→ 同目录文件切换：预览类恒可用，文本类仅编辑器失焦时生效
@@ -418,6 +421,7 @@ impl Default for AppSettings {
             show_toolbar: true,
             focus_mode: false,
             focus_scope: default_focus_scope(),
+            typewriter_mode: false,
             show_line_numbers: false,
             sibling_nav: default_sibling_nav(),
             dialog_close_on_mask: false,

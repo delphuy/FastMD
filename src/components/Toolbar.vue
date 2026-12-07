@@ -34,6 +34,9 @@ const props = defineProps<{
   codeTab?: boolean;
   /** 激活标签为富文本（.mh）：仅分栏按钮禁用（双形态 edit/read，阅读态带大纲） */
   noSplit?: boolean;
+  /** 打字机模式可用于当前标签：仅 CM 系内核（md 编辑窗格 / code）。
+   *  false 时快捷开关置灰（.mh 无 CM 视口、预览标签无编辑器，开关无效） */
+  typewritable?: boolean;
   /** 激活标签可导出 HTML / Word（md/mh，D8 起 mh 放开）：false 时菜单项灰掉 */
   exportable?: boolean;
   /** 激活标签可打印 PDF（md 内核 ExportPDF / mh 富文本导出）：false 时菜单项灰掉 */
@@ -79,6 +82,13 @@ const { t } = useI18n();
 const autoSaveOn = computed(() => settings.settings.autoSave);
 function toggleAutoSave() {
   void settings.update({ autoSave: !settings.settings.autoSave });
+}
+/** 顶栏打字机模式快捷开关：与设置-编辑器同一字段（typewriterMode），
+ *  写入同走 settingsStore；对不可用标签（.mh / 预览）按钮置灰而非隐藏，
+ *  与自动保存按钮相邻成组 */
+const typewriterOn = computed(() => settings.settings.typewriterMode);
+function toggleTypewriter() {
+  void settings.update({ typewriterMode: !settings.settings.typewriterMode });
 }
 /** 新建文件内核（与设置-编辑器同一字段）：md/mh 档点击即新建，同时把内核留给 Ctrl+N / 整行新建。
  *  txt 不是可持久化的内核，而是「新建代码文件」入口：代码文件要先有后缀才能选语言，
@@ -574,6 +584,20 @@ function onDocKeydown(e: KeyboardEvent) {
     >
       <span class="label">{{ t('toolbar.autoSave') }}</span>
       <span class="mini-track" :class="{ on: autoSaveOn }" aria-hidden="true"><span class="mini-knob" /></span>
+    </button>
+
+    <!-- 打字机模式快捷开关：与设置-编辑器同一字段；不可用标签（.mh/预览）置灰不隐藏 -->
+    <button
+      class="tb-btn tb-btn--text autosave-btn"
+      role="switch"
+      :disabled="!typewritable"
+      :aria-checked="typewriterOn ? 'true' : 'false'"
+      :aria-label="t('toolbar.typewriterMode')"
+      v-tip="!typewritable ? t('toolbar.typewriterModeUnavailable') : typewriterOn ? t('toolbar.typewriterModeTipOn') : t('toolbar.typewriterModeTipOff')"
+      @click="toggleTypewriter"
+    >
+      <span class="label">{{ t('toolbar.typewriterMode') }}</span>
+      <span class="mini-track" :class="{ on: typewriterOn }" aria-hidden="true"><span class="mini-knob" /></span>
     </button>
 
     <div class="divider" />

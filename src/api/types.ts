@@ -168,6 +168,9 @@ export interface AppSettings {
   /** 专注粒度：paragraph = 按空行分段、整块清晰（默认，与既有行为一致）；
    *  line = 仅光标所在行清晰。只作用于 md / code 编辑态，.mh 与阅读态恒为块级 */
   focusScope: 'paragraph' | 'line';
+  /** 打字机模式：光标所在行始终保持在编辑器视口垂直居中，打字时内容自然上滚。
+   *  仅作用于 md / code 的 CM 系编辑内核；.mh 与只读预览标签不消费该字段 */
+  typewriterMode: boolean;
   /** 显示行号：Markdown 编辑窗格左侧画一列行号（数字取自每行 data-ln 属性，代码引擎由 basicSetup 自带） */
   showLineNumbers: boolean;
   /** ←/→ 同目录文件切换：预览类恒可用；文本类仅编辑器失焦时生效（否则方向键归光标）。
@@ -273,6 +276,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showToolbar: true,
   focusMode: false,
   focusScope: 'paragraph',
+  typewriterMode: false,
   showLineNumbers: false,
   siblingNav: true,
   dialogCloseOnMask: false,

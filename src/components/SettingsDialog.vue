@@ -289,7 +289,7 @@ const active = ref<SectionId>(props.section ?? 'appearance');
 /** 设置页副描述默认收起：点标题旁的信息图标展开，再点收起（全局同时只开一条） */
 type HintKey =
   | 'switch' | 'dialog' | 'shortcuts' | 'back-top'
-  | 'engine' | 'auto-save' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'line-numbers'
+  | 'engine' | 'auto-save' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'typewriter' | 'line-numbers'
   | 'font-family' | 'font-size' | 'export-font' | 'export-image'
   | 'theme-palette' | 'preview-theme' | 'read-layout' | 'outline' | 'welcome'
   | 'file-tree-meta' | 'tree-width' | 'pet'
@@ -613,6 +613,21 @@ onBeforeUnmount(onDragEnd);
               />
             </div>
             <div v-if="openHint === 'focus-scope'" id="hint-focus-scope" class="sec-note">{{ t('settings.focusScopeHint') }}</div>
+            <div class="row">
+              <span class="row-label">
+                {{ t('settings.typewriterMode') }}
+                <SettingsHintIcon target="typewriter" :open="openHint === 'typewriter'" @toggle="toggleHint('typewriter')" />
+              </span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="settings.settings.typewriterMode"
+                  @change="patch({ typewriterMode: ($event.target as HTMLInputElement).checked })"
+                />
+                <span class="track" />
+              </label>
+            </div>
+            <div v-if="openHint === 'typewriter'" id="hint-typewriter" class="sec-note">{{ t('settings.typewriterModeHint') }}</div>
             <div class="row">
               <span class="row-label">
                 {{ t('settings.showLineNumbers') }}
