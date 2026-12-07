@@ -1,4 +1,4 @@
-# 码克 - MkDown 本地优先的多引擎文档编辑器
+# FastMD - 本地优先的多引擎文档编辑器
 
 > 本地优先的多引擎文档编辑器 · Rust + Tauri 2.x 外壳 · Vue 3 + Vite + TypeScript + Pinia 前端 · 三编辑内核（Markdown 实时预览 / Markhtml 富文本 / Markcode代码编辑）
 >
@@ -84,7 +84,7 @@ Markdown 之外的所有文本文件统一由自建 **CodeMirror 6 代码引擎*
 - **导出 HTML**（asset:// 自动还原相对路径）；**导出 PDF** 走 WebView 打印
 - **主题**：亮 / 暗切换 + 字号调节 + 预览主题；全应用统一深色 tooltip 气泡（JS 浮动定位，不受容器裁剪）
 - **设置面板**：标题栏可拖动；分「外观 / 编辑器 / 快捷键 / 关于」四组，版本号随构建自动同步（F1 呼出）
-- 设置持久化 `%APPDATA%\com.feizong.mkdown\settings.json`；启动自动恢复上次工作区
+- 设置持久化 `%APPDATA%\com.fastmd.app\settings.json`；启动自动恢复上次工作区
 - 快捷键：Ctrl+N/O/S/F/P、Alt+E/W/R 三视图、F11 编辑器全屏、F1 设置面板；
   格式类 Ctrl+B/I/K、Ctrl+1~6 标题、Ctrl+Shift+C 代码块 / I 图片 / F 美化（编辑/分栏态生效，阅读态有提示）；
   功能栏按钮 hover 提示同步标注对应快捷键

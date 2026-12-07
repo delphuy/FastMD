@@ -1,8 +1,8 @@
-# 码克发布流水线（Windows + macOS 双端三产物，一个 workflow）
+# FastMD 发布流水线（Windows + macOS 双端三产物，一个 workflow）
 #
 # 触发：push v* 标签自动跑；workflow_dispatch 手动跑（可指定 ref 为某个 tag，补传历史版本安装包）。
 # 产物：Windows NSIS 安装包（x64）+ macOS 双架构 .dmg，tag 触发时按
-#       Mkdown_${VERSION}_{x64-setup.exe | aarch64-apple-darwin.dmg | x86_64-apple-darwin.dmg}
+#       FastMD_${VERSION}_{x64-setup.exe | aarch64-apple-darwin.dmg | x86_64-apple-darwin.dmg}
 #       规范成 ASCII 资产名挂到同名 GitHub Release（官网三条直链严格照这个模板）。
 #
 # 三个 job 的关系：prepare-release（几秒钟，只干「确保 Release 存在」这一件事）→
@@ -59,13 +59,13 @@ jobs:
           git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" > rel-notes.md
           # 兜底（v0.7.0 实测踩到）：标签对象一旦被解析成轻量引用，%(contents) 会退化成
           # **提交信息**，Release 描述整个变成 chore(release) 的 commit body（标题与分节全丢）。
-          # 发版说明恒以「# 码克 vX.Y.Z」开头，首行不符就读 tag 树里的 docs/release-*.md ——
+          # 发版说明恒以「# FastMD vX.Y.Z」开头，首行不符就读 tag 树里的 docs/release-*.md ——
           # 那份文件本来就是 tag 正文的源，内容等价且不受引用解析方式影响。
-          if ! head -1 rel-notes.md | LC_ALL=C grep -q '^# 码克'; then
-            echo "::warning::标签说明首行非「# 码克」，回退到 docs/release-${GITHUB_REF_NAME}.md"
+          if ! head -1 rel-notes.md | LC_ALL=C grep -q '^# FastMD'; then
+            echo "::warning::标签说明首行非「# FastMD」，回退到 docs/release-${GITHUB_REF_NAME}.md"
             git show "${GITHUB_REF_NAME}:docs/release-${GITHUB_REF_NAME}.md" > rel-notes.md
           fi
-          gh release create "${GITHUB_REF_NAME}" --title "码克 MkDown ${GITHUB_REF_NAME}" --notes-file rel-notes.md
+          gh release create "${GITHUB_REF_NAME}" --title "FastMD ${GITHUB_REF_NAME}" --notes-file rel-notes.md
 
   build-windows:
     # 只等「Release 已就位」这一步，不等 macOS 构建
@@ -116,7 +116,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: makeke-windows-x64
+          name: fastmd-windows-x64
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
@@ -132,9 +132,9 @@ jobs:
           if [[ "${REF}" != v* ]]; then REF="v${VERSION}"; fi
           DIR="src-tauri/target/release/bundle/nsis"
           # 资产名统一 ASCII（productName 为中文，默认安装包名含中文在部分上传链路会被吞，见 2026-09-27 日志）
-          mv "$DIR"/*-setup.exe "$DIR/Mkdown_${VERSION}_x64-setup.exe"
+          mv "$DIR"/*-setup.exe "$DIR/FastMD_${VERSION}_x64-setup.exe"
           # Release 由 prepare-release 建好，这里只挂资产；--clobber 让重跑同一 job 覆盖同名资产
-          gh release upload "${REF}" --clobber "$DIR/Mkdown_${VERSION}_x64-setup.exe"
+          gh release upload "${REF}" --clobber "$DIR/FastMD_${VERSION}_x64-setup.exe"
 
   build-macos:
     # 与 build-windows 并行：两者都只 needs prepare-release
@@ -195,7 +195,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: makeke-macos-${{ matrix.target }}
+          name: fastmd-macos-${{ matrix.target }}
           path: |
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
           if-no-files-found: error
@@ -212,6 +212,6 @@ jobs:
           DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
           # 资产名统一 ASCII（中文文件名在部分上传链路会被吞，见 2026-09-27 日志）
           ARCH=${{ matrix.target }}   # aarch64-apple-darwin / x86_64-apple-darwin
-          mv "$DIR"/*.dmg "$DIR/Mkdown_${VERSION}_${ARCH}.dmg"
+          mv "$DIR"/*.dmg "$DIR/FastMD_${VERSION}_${ARCH}.dmg"
           # Release 由 prepare-release 建好，这里只挂资产；两个架构并行上传互不影响
-          gh release upload "${REF}" --clobber "$DIR/Mkdown_${VERSION}_${ARCH}.dmg"
+          gh release upload "${REF}" --clobber "$DIR/FastMD_${VERSION}_${ARCH}.dmg"

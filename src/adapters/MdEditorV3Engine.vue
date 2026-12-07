@@ -2038,7 +2038,7 @@ onBeforeUnmount(() => {
   font-size: var(--mk-font-size) !important;
 }
 /* ---- 功能栏显隐（设置-编辑器「显示功能栏」）----
-   display:none 直接收起 #mkdown-editor-toolbar-wrapper（内核按普通流布局，
+   display:none 直接收起 #fastmd-editor-toolbar-wrapper（内核按普通流布局，
    正文区自行上移铺满；CM6 容器高度变化走自身 ResizeObserver 重测量）。
    类挂在 engine-root 上，选择器带 .no-toolbar 限定，不影响导出预览宿主 */
 .engine-root.no-toolbar :deep(.md-editor-toolbar-wrapper) {

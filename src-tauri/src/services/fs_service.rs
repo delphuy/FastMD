@@ -161,7 +161,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> AppResult<()> {
         .ok_or_else(|| AppError::InvalidArg(format!("路径没有父目录: {}", path.display())))?;
     fs::create_dir_all(dir)?;
     let mut tmp = tempfile::Builder::new()
-        .prefix(".mkdown-")
+        .prefix(".fastmd-")
         .suffix(".tmp")
         .tempfile_in(dir)?;
     tmp.write_all(bytes)?;

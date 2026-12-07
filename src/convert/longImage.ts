@@ -93,7 +93,7 @@ export async function buildLongImageDocument(
     .filter(([, v]) => v)
     .map(([k, v]) => `${k}:${v.replace(/[;{}<>]/g, '')};`)
     .join('');
-  const title = escapeHtml(opts.title ?? 'MkDown');
+  const title = escapeHtml(opts.title ?? 'FastMD');
   // Markdown 快照要补 .md-editor 那层（变量载体）；.mh 是裸 HTML，得补回富文本的
   // .w-e-text-container / [data-slate-editor] 祖先——表格边框、引用块等样式全挂在这条链上
   const body = opts.kind === 'mh'

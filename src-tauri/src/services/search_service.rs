@@ -297,7 +297,7 @@ fn search_file<F: Fn(SearchHit)>(path: &Path, kind: FileKind, root: &Path, ctx: 
                 // 单文件 IO 失败（被占用/权限变化/正在保存）不中断整体检索，
                 // 但要留痕而非静默吞掉 Result
                 if let Err(e) = searcher.search_path(matcher, path, sink) {
-                    eprintln!("[mkdown][search] 跳过 {}: {e}", path.display());
+                    eprintln!("[fastmd][search] 跳过 {}: {e}", path.display());
                 }
             } else if let Ok(det) = fs_service::read_text(path) {
                 // ---- 慢路径：编码探测解码（GBK/UTF-16 等）后按整文匹配 ----

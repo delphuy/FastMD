@@ -71,7 +71,7 @@ pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
 }
 
 fn log_warn(msg: String) {
-    eprintln!("[mkdown][warn] {msg}");
+    eprintln!("[fastmd][warn] {msg}");
 }
 
 #[cfg(test)]

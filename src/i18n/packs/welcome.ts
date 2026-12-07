@@ -1,6 +1,6 @@
 /**
  * Welcome 欢迎页文案（ns: welcome）
- * 注：品牌名「码克」不在此处——见 src/utils/brand.ts 的 BRAND_NAME（不随语言切换）
+ * 注：品牌名「FastMD」不在此处——见 src/utils/brand.ts 的 BRAND_NAME（不随语言切换）
  * desk.* 为「书桌」版（Bento）专用文案；经典版只用到上面几个键。
  */
 export default {

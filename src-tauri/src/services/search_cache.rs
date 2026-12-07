@@ -59,7 +59,7 @@ fn cache_root() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));
-    base.map(|b| b.join("mkdown").join("search-cache"))
+    base.map(|b| b.join("fastmd").join("search-cache"))
 }
 
 /// 条目名 = 路径小写后的 64 位哈希（Windows 大小写不敏感，统一小写避免重复条目）
@@ -131,13 +131,13 @@ pub fn office_text(path: &Path) -> Option<String> {
         Ok(None) => return None,
         Err(e) => {
             // 超限类错误（如高压缩比恶意包触发累计解压上限）必须留痕，禁止静默吞掉
-            eprintln!("[mkdown][search-cache] 跳过 {}: {e}", path.display());
+            eprintln!("[fastmd][search-cache] 跳过 {}: {e}", path.display());
             return None;
         }
     };
     if let Err(e) = write_entry(&entry, &fp, &text) {
         // 缓存写失败不影响本次检索结果，但必须留痕（禁止静默吞 Result）
-        eprintln!("[mkdown][search-cache] 写缓存失败 {}: {e}", entry.display());
+        eprintln!("[fastmd][search-cache] 写缓存失败 {}: {e}", entry.display());
     }
     Some(text)
 }

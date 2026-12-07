@@ -56,7 +56,7 @@ fn redact_home(s: &str, home: Option<&Path>) -> String {
 }
 
 /// 渲染层错误写盘：`$APPCONFIG/logs/renderer.log`
-/// （Windows 为 `%APPDATA%\com.feizong.mkdown\logs\renderer.log`）。
+/// （Windows 为 `%APPDATA%\com.fastmd.app\logs\renderer.log`）。
 ///
 /// 为什么需要落盘：渲染层一旦被未捕获异常打断，界面停在半白状态，用户既看不到 DevTools
 /// 也没有可复述的信息。这份日志至少能回答「什么时候、哪个标签、什么栈」。

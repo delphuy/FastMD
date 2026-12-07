@@ -76,7 +76,7 @@ pub fn prune_at_startup(app: &AppHandle) {
     let dir = dir.join("preview");
     if let Err(e) = fs::remove_dir_all(&dir) {
         if e.kind() != std::io::ErrorKind::NotFound {
-            eprintln!("[mkdown][warn] 清理预览临时目录失败: {e}");
+            eprintln!("[fastmd][warn] 清理预览临时目录失败: {e}");
         }
     }
 }

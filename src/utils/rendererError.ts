@@ -3,7 +3,7 @@
  *
  * 为什么必须有：渲染层被打断后界面停在半白状态，用户既看不到 DevTools、也复述不出细节，
  * 只能关掉重开。这里把 Vue 运行时错误、window error、未处理的 Promise rejection 统一收口，
- * 经 Rust 写入 `%APPDATA%\com.feizong.mkdown\logs\renderer.log`，并在首次出错时给一条
+ * 经 Rust 写入 `%APPDATA%\com.fastmd.app\logs\renderer.log`，并在首次出错时给一条
  * 带「怎么重载」的提示。
  *
  * 去重策略：同一条消息 60s 内只记一次——渲染循环里的异常会每秒抛几十次，不去重会把

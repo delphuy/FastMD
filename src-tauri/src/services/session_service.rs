@@ -57,5 +57,5 @@ pub fn clear(app: &AppHandle) -> AppResult<()> {
 }
 
 fn log_warn(msg: String) {
-    eprintln!("[mkdown][warn] {msg}");
+    eprintln!("[fastmd][warn] {msg}");
 }

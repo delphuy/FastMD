@@ -172,7 +172,7 @@ export default {
       scWordToMd: 'Word 转 Markdown',
       scWordToMh: 'Word 转 Markhtml',
       // 关于
-      // 品牌名不在语言包内（固定「码克」，见 src/utils/brand.ts 的 BRAND_NAME）
+      // 品牌名不在语言包内（固定「FastMD」，见 src/utils/brand.ts 的 BRAND_NAME）
       brandTagline: '多引擎文档编辑器 · 本地优先 · 数据不出本机',
       githubRepo: 'GitHub 项目地址',
       changelog: '更新日志',

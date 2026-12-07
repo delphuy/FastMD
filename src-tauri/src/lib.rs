@@ -1,4 +1,4 @@
-//! MkDown 本地 Markdown 编辑与阅读器（Tauri 2 后端入口）。
+//! FastMD 本地 Markdown 编辑与阅读器（Tauri 2 后端入口）。
 
 mod commands;
 mod error;
@@ -142,14 +142,14 @@ pub fn run() -> tauri::Result<()> {
                         .map(|s| s.theme.as_str())
                         .unwrap_or("light");
                     if let Err(e) = win.set_background_color(Some(theme_background(theme))) {
-                        eprintln!("[mkdown][warn] 设置窗口底色失败: {e}");
+                        eprintln!("[fastmd][warn] 设置窗口底色失败: {e}");
                     }
                     if let Err(e) = win.show() {
-                        eprintln!("[mkdown][warn] 显示主窗口失败: {e}");
+                        eprintln!("[fastmd][warn] 显示主窗口失败: {e}");
                     }
                 }
                 // 理论上到不了这里：配置窗口在 setup 之前就已创建
-                None => eprintln!("[mkdown][warn] 未找到 main 窗口，跳过显示"),
+                None => eprintln!("[fastmd][warn] 未找到 main 窗口，跳过显示"),
             }
 
             // 会话目录授权挪到后台线程（见 grant_session_roots 注释）
@@ -162,7 +162,7 @@ pub fn run() -> tauri::Result<()> {
                 Ok(_) => {}
                 // 起线程失败（系统资源耗尽）：宁可同步跑完，也不能让最近文件全部失去授权
                 Err(e) => {
-                    eprintln!("[mkdown][warn] 授权线程启动失败，改同步执行: {e}");
+                    eprintln!("[fastmd][warn] 授权线程启动失败，改同步执行: {e}");
                     grant_session_roots(app.handle(), settings.as_ref());
                 }
             }

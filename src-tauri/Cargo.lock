@@ -1184,6 +1184,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "fastmd"
+version = "0.7.7"
+dependencies = [
+ "base64 0.22.1",
+ "chardetng",
+ "encoding_rs",
+ "font-kit",
+ "futures-util",
+ "grep-matcher",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-single-instance",
+ "tempfile",
+ "thiserror 2.0.20",
+ "trash",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2498,34 +2526,6 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "mkdown"
-version = "0.7.7"
-dependencies = [
- "base64 0.22.1",
- "chardetng",
- "encoding_rs",
- "font-kit",
- "futures-util",
- "grep-matcher",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-single-instance",
- "tempfile",
- "thiserror 2.0.20",
- "trash",
- "uuid",
- "windows-sys 0.61.2",
- "zip",
 ]
 
 [[package]]

@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "码克",
-  "mainBinaryName": "mkdown",
+  "productName": "FastMD",
+  "mainBinaryName": "fastmd",
   "version": "0.7.7",
-  "identifier": "com.feizong.mkdown",
+  "identifier": "com.fastmd.app",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "码克",
+        "title": "FastMD",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -43,7 +43,7 @@
     "fileAssociations": [
       {
         "ext": ["md", "mh"],
-        "description": "码克文档（Markdown / Markhtml）",
+        "description": "FastMD 文档（Markdown / Markhtml）",
         "mimeType": "text/markdown"
       }
     ],

@@ -6,7 +6,7 @@
 export default {
   zh: {
     workbench: {
-      appName: '码克',
+      appName: 'FastMD',
       opening: '正在打开…',
       openingFile: '正在打开「{name}」…',
       untitledMd: '未命名.md',
@@ -255,7 +255,7 @@ export default {
   },
   en: {
     workbench: {
-      appName: 'MkDown',
+      appName: 'FastMD',
       opening: 'Opening…',
       openingFile: 'Opening "{name}"…',
       untitledMd: 'untitled.md',
@@ -363,7 +363,7 @@ export default {
         to_read: 'Read',
       },
       external: {
-        title: 'File changed outside MkDown',
+        title: 'File changed outside FastMD',
         message: 'The file "{name}" on disk no longer matches the version you last saved. '
           + '"Reload" discards your unsaved changes; "Keep mine" leaves both untouched, and your next save overwrites the external edit.',
         reload: 'Reload',

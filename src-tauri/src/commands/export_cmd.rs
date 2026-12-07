@@ -110,7 +110,7 @@ pub async fn export_pdf(
         let edge = find_edge("导出 PDF 依赖系统 Edge 浏览器。请改用顶栏「打印 PDF」。")?;
 
         // ② 临时 HTML（temp 目录 ASCII 路径，file:// URL 免编码）
-        let tmp_dir = std::env::temp_dir().join(format!("mkdown-pdf-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("fastmd-pdf-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir)?;
         let html_path = tmp_dir.join("print.html");
@@ -194,7 +194,7 @@ pub async fn export_long_image(
     let w = width.clamp(320, 2400);
     let out = spawn_blocking(move || {
         let edge = find_edge("导出长图依赖系统 Edge 浏览器。")?;
-        let tmp_dir = std::env::temp_dir().join(format!("mkdown-shot-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("fastmd-shot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir)?;
         let html_path = tmp_dir.join("shot.html");

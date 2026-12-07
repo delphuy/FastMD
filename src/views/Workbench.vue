@@ -2928,7 +2928,7 @@ watch(() => editor.mode, (m) => {
                   :scroll-sync="settings.settings.scrollSync"
                   :doc-path="mdEditorDocPath"
                   :language="settings.settings.language"
-                  editor-id="mkdown-editor"
+                  editor-id="fastmd-editor"
                   @update:model-value="onMdContentChange"
                   @save="onMdSave"
                   @outline="onOutline"

@@ -78,9 +78,9 @@ fn validate_download_url(url: &str) -> AppResult<()> {
 /// download_update 写、apply_update 认，两侧共用同一函数，避免路径口径漂移。
 fn update_installer_name() -> &'static str {
     if cfg!(target_os = "macos") {
-        "mkdown-update.dmg"
+        "fastmd-update.dmg"
     } else {
-        "mkdown-update-setup.exe"
+        "fastmd-update-setup.exe"
     }
 }
 
@@ -111,7 +111,7 @@ fn same_installer_path(got: &std::path::Path, expected: &std::path::Path) -> boo
 #[tauri::command]
 pub async fn check_update() -> AppResult<UpdateInfo> {
     let client = reqwest::Client::builder()
-        .user_agent("mkdown-app")
+        .user_agent("fastmd-app")
         .build()
         .map_err(|e| AppError::Io(format!("创建请求客户端失败: {e}")))?;
 
@@ -144,7 +144,7 @@ pub async fn check_update() -> AppResult<UpdateInfo> {
 
     // 在 Release 的 assets 中挑出当前平台的安装包：
     // Windows x64：命名含 x64-setup 或以 setup.exe 结尾（NSIS 安装包）
-    // macOS：以 .dmg 结尾且文件名含当前构建架构（CI 产物 Mkdown_{VER}_{aarch64|x86_64}.dmg）
+    // macOS：以 .dmg 结尾且文件名含当前构建架构（CI 产物 FastMD_{VER}_{aarch64|x86_64}.dmg）
     let download_url = json
         .get("assets")
         .and_then(|a| a.as_array())
@@ -185,7 +185,7 @@ pub async fn download_update(download_url: String, app: tauri::AppHandle) -> App
     validate_download_url(&download_url)?;
 
     let client = reqwest::Client::builder()
-        .user_agent("mkdown-updater")
+        .user_agent("fastmd-updater")
         .build()
         .map_err(|e| AppError::Io(format!("创建下载客户端失败: {e}")))?;
 
@@ -272,7 +272,7 @@ fn apply_update_windows(installer_path: String) -> AppResult<()> {
 
     // 纯 ASCII 启动脚本：同步运行安装器（bat 命令天然等待其结束），
     // 完成后重新拉起应用并清理临时安装包。/D= 必须是安装器的最后一个参数且值不带引号。
-    let bat = std::env::temp_dir().join("mkdown-update-apply.bat");
+    let bat = std::env::temp_dir().join("fastmd-update-apply.bat");
     std::fs::write(
         &bat,
         "@echo off\r\n\"%~1\" /S /D=%~2\r\nstart \"\" \"%~3\"\r\ndel /f /q \"%~1\"\r\n",
@@ -303,7 +303,7 @@ fn apply_update_windows(installer_path: String) -> AppResult<()> {
 ///
 /// 关键约束：
 /// 1. 安装目标不是硬编码 /Applications，而是从 current_exe 反推当前 .app 路径
-///    （/Applications/码克.app/Contents/MacOS/mkdown → /Applications/码克.app），
+///    （/Applications/FastMD.app/Contents/MacOS/fastmd → /Applications/FastMD.app），
 ///    用户装在哪儿就更新哪儿。
 /// 2. 应用未做 Apple 签名/公证，更新替换后的新 .app 会带 quarantine 隔离属性
 ///    （下载的 dmg 本身带，cp -R 会继承）→ **必须 xattr -cr 清除**，否则用户更新后
@@ -324,7 +324,7 @@ fn apply_update_macos(installer_path: String) -> AppResult<()> {
         .to_path_buf();
     let app_path_str = app_path.to_string_lossy().to_string();
 
-    let script = std::env::temp_dir().join("mkdown-update-apply.sh");
+    let script = std::env::temp_dir().join("fastmd-update-apply.sh");
     std::fs::write(
         &script,
         concat!(
