@@ -123,6 +123,29 @@ export interface MarkdownEngineHandle {
   insertTable(rows?: number, cols?: number): void;
   /** 焦点交还编辑区：右键菜单项点完焦点停在按钮上，操作后需能直接接着打字 */
   focusEditor(): void;
+  /** 段落级移动：把光标所在的语法感知块（utils/mdParagraph.ts，坑 7：围栏代码块内部空行
+   *  不切断、$$ 数学块 / GFM 表格 / 连续列表整体算一个块）上移/下移一格。
+   *  一次调用 = 一次 CM6 Transaction（单步撤销）；越界（首块上移 / 末块下移）
+   *  或其余无位移情形返回 false，调用方据此不提示也不留空撤销步。 */
+  moveParagraph?(dir: 'up' | 'down'): boolean;
+  /** 快速复制段落：在光标所在块下方插入该块副本（中间补一个空行分隔），光标原位不动，
+   *  便于连续微调两份内容；同样单事务完成，返回 false = 光标不在任何可定位块内。 */
+  duplicateParagraph?(): boolean;
+}
+
+/** 段落源码浮窗载荷：引擎在渲染区（阅读态 / 分栏预览）捕获段落 hover（约 200ms 延时）后
+ *  上报，上层把 ParagraphSourcePopover 定位到屏幕坐标 (x, y)。
+ *  行号口径与预览 data-line 一致（1 起，含）；endLine 为 null 表示已到文档末块
+ *  （没有下一个 data-line 锚点可借），source 切片时以文档末行为界。 */
+export interface ParaSourcePayload {
+  x: number;
+  y: number;
+  /** 段落起始行（1 起，含） */
+  startLine: number;
+  /** 段落结束行的下一行（1 起，不含）；null = 文档末块 */
+  endLine: number | null;
+  /** 该段 Markdown 源码切片（按 props.modelValue 行切片，\r 已剥） */
+  source: string;
 }
 
 /** 引擎组件对外暴露的方法（defineExpose 契约）：通用必选 + Markdown 方法可选 */

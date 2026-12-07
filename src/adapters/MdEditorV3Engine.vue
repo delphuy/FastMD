@@ -21,7 +21,7 @@ import { altHint, modKey } from '../utils/keyHint';
 import { extractOutline } from '../utils/outline';
 import type { EditorMode, ReadLayout, ThemeKind } from '../api/types';
 import type { OutlineItem } from '../stores/editorStore';
-import type { EditorCtxPayload } from './IMarkdownEngine';
+import type { EditorCtxPayload, ParaSourcePayload } from './IMarkdownEngine';
 import { setCurrentDocDir, setupMdRenderer, renderMermaidSvg } from './mdRendererConfig';
 import { setCmFind } from './findHighlight';
 import { captureScrollTop, restoreScrollTop } from './scrollRestore';
@@ -29,6 +29,12 @@ import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable 
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
 import { setFocusMode, setFocusScope } from './cmFocusLine';
 import { setTypewriterMode } from './cmTypewriter';
+import {
+  applyParagraphDuplicate,
+  applyParagraphMove,
+  setParagraphOpsLabels,
+  type ParaOpsCmView,
+} from './cmParagraphOps';
 import { createReadFocus } from '../utils/readFocusBlock';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { useI18n } from '../i18n';
@@ -90,6 +96,10 @@ const emit = defineEmits<{
   (e: 'pageFullscreen', on: boolean): void;
   /** 功能栏「分栏预览」上报：模式真相源在应用层（顶栏三档同源），引擎只发请求 */
   (e: 'requestMode', mode: EditorMode): void;
+  /** 段落源码浮窗（阅读态 / 分栏预览）：块 hover 约 200ms 后上报该段源码切片，
+   *  上层渲染 ParagraphSourcePopover；指针离开块 / 切模式时发 hideParaSource 请求收起 */
+  (e: 'showParaSource', payload: ParaSourcePayload): void;
+  (e: 'hideParaSource'): void;
 }>();
 
 const rootRef = ref<HTMLElement | null>(null);
@@ -781,6 +791,16 @@ watch(
   { immediate: true },
 );
 
+// 段落手柄提示文案（功能组1-4）：模块级纯配置值，语言切换即时覆盖（坑 3 合规——
+// 手柄 DOM 由 cmParagraphOps 插件持有，placeHandle 每次刷新同步 title，无需重建）
+const paraOpsLabels = computed(() => ({
+  up: t('editor.paragraph.moveUp'),
+  down: t('editor.paragraph.moveDown'),
+  duplicate: t('editor.paragraph.duplicate'),
+  drag: t('editor.paragraph.dragTip'),
+}));
+watch(paraOpsLabels, (v) => setParagraphOpsLabels(v), { immediate: true });
+
 /** 阅读态的正文块容器：MdPreview 里带 data-line 的根级块的父元素。
  *  内核在两版之间加过 .md-editor-preview-wrapper 一层，故两个候选都试，认「真有 data-line 直接子元素」的那个 */
 function readBlocksParent(): HTMLElement | null {
@@ -907,6 +927,149 @@ function insertTable(rows = 2, cols = 3): void {
     scrollIntoView: true,
   });
 }
+
+// ---- 段落级操作（功能组1-4；契约见 IMarkdownEngine.MarkdownEngineHandle）----
+// 分块纯算法在 utils/mdParagraph.ts（坑 7：围栏 / $$ / 表格 / 连续列表语法感知），
+// 交互层（手柄 / 拖拽 / 快捷键）在 cmParagraphOps.ts，经 mdRendererConfig 全局注入。
+// getTableView 拿到的就是真实 EditorView：既有 CmTableView 为省字段没声明 anchor /
+// coordsAtPos，这里按 ParaOpsCmView 断言（真实对象上天然存在，运行时安全）。
+function moveParagraph(dir: 'up' | 'down'): boolean {
+  const view = getTableView() as unknown as ParaOpsCmView | null;
+  return view ? applyParagraphMove(view, dir) : false;
+}
+
+/** 快速复制段落：副本插到原块之后（中间空行分隔），光标原地不动 */
+function duplicateParagraph(): boolean {
+  const view = getTableView() as unknown as ParaOpsCmView | null;
+  return view ? applyParagraphDuplicate(view) : false;
+}
+
+// ---- 段落源码浮窗（坑 7 裁决 2：归属阅读态 / 分栏预览侧）----
+// 编辑窗格本身就是源码，无浮窗语义。CM 行元素挂的是 data-ln（行号），与 data-line
+// 不同名，closest('[data-line]') 不会误命中编辑窗格（仍留 .cm-editor 显式排除兜底）。
+// 块范围 = 本块 data-line（1 起）到「下一个 data-line 锚点」前；源文本按
+// props.modelValue 行切片——分栏预览渲染有防抖延迟，打字瞬间切片可能落后一拍，
+// 浮窗是「查看口径」可接受（编辑态看的就是源码本身，不存在此误差）。
+const PARA_HOVER_DELAY = 200;
+let paraHoverTimer: ReturnType<typeof setTimeout> | null = null;
+let paraHoverLine = -1;
+
+/** 当前形态下的预览块容器：read 态在 .read-scroll 里，split 态在编辑器分栏布局里。
+ *  内核两版间块直接父级有 .md-editor-preview / .md-editor-preview-wrapper 两种形态，
+ *  认「真有 data-line 直接子元素」的那个（与下方 readBlocksParent 同口径） */
+function previewBlocksParent(): HTMLElement | null {
+  const root = rootRef.value;
+  if (!root) return null;
+  const sels =
+    props.mode === 'read'
+      ? ['.read-scroll .md-editor-preview', '.read-scroll .md-editor-preview-wrapper']
+      : ['.md-editor-preview-wrapper', '.md-editor-preview'];
+  const cands = sels
+    .map((s) => root.querySelector<HTMLElement>(s))
+    .filter((el): el is HTMLElement => !!el);
+  return cands.find((el) => el.querySelector(':scope > [data-line]')) ?? cands[0] ?? null;
+}
+
+/** 下一个 data-line 锚点：预览块都是块容器的直接子级，同层后向兄弟扫描即可；
+ *  兄弟本体没有（混排层级）再往其内部兜一层。扫不到 = 文档末块（endLine=null） */
+function nextDataLineAnchor(el: HTMLElement): HTMLElement | null {
+  let sib: Element | null = el.nextElementSibling;
+  while (sib) {
+    if (sib.hasAttribute('data-line')) return sib as HTMLElement;
+    const inner = sib.querySelector('[data-line]');
+    if (inner) return inner as HTMLElement;
+    sib = sib.nextElementSibling;
+  }
+  return null;
+}
+
+function cancelParaHover(): void {
+  if (paraHoverTimer) {
+    clearTimeout(paraHoverTimer);
+    paraHoverTimer = null;
+  }
+}
+
+/** 计时到点：切出该段源码并上报（空段不弹——纯空行块没有可看的内容） */
+function emitParaSource(block: HTMLElement, startLine: number): void {
+  const next = nextDataLineAnchor(block);
+  let endLine: number | null = null;
+  if (next) {
+    const n = Number(next.getAttribute('data-line'));
+    if (Number.isInteger(n) && n > startLine) endLine = n;
+  }
+  const lines = props.modelValue.split('\n');
+  const to = endLine == null ? lines.length : Math.min(endLine - 1, lines.length);
+  const source = lines
+    .slice(startLine - 1, to)
+    .map((l) => l.replace(/\r$/, ''))
+    .join('\n');
+  if (!source.trim()) return;
+  const rect = block.getBoundingClientRect();
+  emit('showParaSource', {
+    x: Math.round(rect.left),
+    y: Math.round(rect.bottom),
+    startLine,
+    endLine,
+    source,
+  });
+}
+
+/** rootRef 捕获阶段 pointerover 委托：命中预览块起 200ms 计时；同块内移动
+ *  （在标题 / 加粗等子元素间穿梭会连发 pointerover）不打断已起的计时与已开的浮窗 */
+function onParaHoverOver(e: PointerEvent): void {
+  if (props.mode === 'edit') return;
+  const target = e.target as HTMLElement | null;
+  if (!target) return;
+  if (target.closest('.cm-editor')) {
+    // 分栏态指针进了编辑窗格 = 离开预览（CM 行挂 data-ln，不会走下面的块分支）
+    cancelParaHover();
+    paraHoverLine = -1;
+    emit('hideParaSource');
+    return;
+  }
+  const block = target.closest<HTMLElement>('[data-line]');
+  const container = previewBlocksParent();
+  if (!block || !container || !container.contains(block)) {
+    // 滑到块间隙 / 栏内边距 / 预览外区域：取消计时并请求收起
+    cancelParaHover();
+    paraHoverLine = -1;
+    emit('hideParaSource');
+    return;
+  }
+  const line = Number(block.getAttribute('data-line'));
+  if (!Number.isInteger(line) || line < 1) return;
+  if (line === paraHoverLine) return;
+  cancelParaHover();
+  paraHoverLine = line;
+  paraHoverTimer = setTimeout(() => {
+    paraHoverTimer = null;
+    emitParaSource(block, line);
+  }, PARA_HOVER_DELAY);
+}
+
+/** 指针离开块：还在另一块上就交给 over 处理（切换计时目标）；
+ *  离开预览栏则取消计时并请求收起（上层延迟淡出，指针滑进浮窗本体可续命） */
+function onParaHoverOut(e: PointerEvent): void {
+  if (props.mode === 'edit') return;
+  const to = e.relatedTarget as HTMLElement | null;
+  const container = previewBlocksParent();
+  if (to && container && container.contains(to) && to.closest('[data-line]')) return;
+  cancelParaHover();
+  paraHoverLine = -1;
+  emit('hideParaSource');
+}
+
+// 模式切换 / 换文档：MdPreview 按 docPath+language 挂 key，预览整树重建，
+// 旧块元素全部作废——计时与浮窗一并清空
+watch(
+  () => [props.mode, props.docPath] as const,
+  () => {
+    cancelParaHover();
+    paraHoverLine = -1;
+    emit('hideParaSource');
+  },
+);
 
 // ---- 文本级替换（全文替换用；契约见 IMarkdownEngine.CmReplaceHandle）----
 /** 替换一处。dispatch 必带 docChanged → 内核 on-change 冒泡 → markDirty → 自动保存，
@@ -1329,6 +1492,8 @@ defineExpose({
   tableOp,
   insertTable,
   focusEditor,
+  moveParagraph,
+  duplicateParagraph,
   copyAllText,
   replaceRange,
   replaceDocText,
@@ -1759,6 +1924,9 @@ onMounted(() => {
   // 不用内核 domEventHandlers：一次性注册会因 CM 视图未就绪静默失效，见 onEditorContext 注释
   rootRef.value?.addEventListener('paste', onPasteTable, true);
   rootRef.value?.addEventListener('contextmenu', onEditorContext, true);
+  // 段落源码浮窗：捕获阶段委托（阅读态 / 分栏预览块 hover 约 200ms 计时）
+  rootRef.value?.addEventListener('pointerover', onParaHoverOver, true);
+  rootRef.value?.addEventListener('pointerout', onParaHoverOut, true);
   // 光标跟踪：CM6 光标移动会触发原生 selectionchange，rAF 节流后读取 CM state
   document.addEventListener('selectionchange', onSelectionChange);
   // 行高跟随主题：导出预览宿主渲染有 500ms 防抖，onMounted 时内容可能未渲染
@@ -1781,6 +1949,9 @@ onBeforeUnmount(() => {
   rootRef.value?.removeEventListener('click', onAnchorClick, true);
   rootRef.value?.removeEventListener('paste', onPasteTable, true);
   rootRef.value?.removeEventListener('contextmenu', onEditorContext, true);
+  rootRef.value?.removeEventListener('pointerover', onParaHoverOver, true);
+  rootRef.value?.removeEventListener('pointerout', onParaHoverOut, true);
+  cancelParaHover();
   document.removeEventListener('selectionchange', onSelectionChange);
   readFocus.dispose();
   colPadRO?.disconnect();

@@ -1040,3 +1040,111 @@ mark.mk-pv-find {
   color: var(--hl-del);
   background-color: var(--hl-del-bg);
 }
+
+/* ---- 段落级操作（功能组1-4） ----
+ * 三处 DOM：① CM 行侧手柄与落点线是 cmParagraphOps 适配器裸建的（无组件可挂 scoped）；
+ * ② 段落源码浮窗（ParagraphSourcePopover）按 lead 裁决同样集中在此，便于一起维护。
+ * 手柄定宽 24px 与 cmParagraphOps.HANDLE_W 常量绑定（placeHandle 按它左移避让正文）。 */
+.mk-para-handle {
+  position: absolute;
+  z-index: var(--mk-z-rail);
+  width: 24px;
+  box-sizing: border-box;
+  display: flex; /* 适配器显隐用内联 display 覆写此处 */
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-panel);
+  box-shadow: var(--mk-shadow-pop);
+}
+.mk-para-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+}
+.mk-para-btn:hover {
+  background: var(--mk-accent-weak);
+  color: var(--mk-accent-fg);
+}
+/* 抓手与动作按钮同规格；抓手承担拖拽语义的光标反馈 */
+.mk-para-grip {
+  cursor: grab;
+}
+.mk-para-grip:active {
+  cursor: grabbing;
+}
+/* 落点指示线：几何（top/left/width/display）由适配器随 dragover 内联写入 */
+.mk-para-drop-line {
+  position: absolute;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--mk-accent);
+  pointer-events: none;
+  z-index: var(--mk-z-rail);
+}
+/* 段落源码浮窗：fixed 挂 body 层级（Teleport），坐标与显隐由组件内联 style 控制 */
+.mk-para-source-pop {
+  position: fixed;
+  z-index: var(--mk-z-menu);
+  min-width: 260px;
+  max-width: min(560px, calc(100vw - 24px));
+  border: 1px solid var(--mk-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-panel);
+  box-shadow: var(--mk-shadow-pop);
+}
+.mk-para-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--mk-border);
+  font-size: 12px;
+  color: var(--mk-fg-muted);
+}
+.mk-para-pop-title {
+  font-weight: 600;
+}
+.mk-para-pop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--mk-border);
+  border-radius: 3px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+}
+.mk-para-pop-btn:hover {
+  background: var(--mk-accent-weak);
+  color: var(--mk-accent-fg);
+}
+.mk-para-pop-ico {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.mk-para-pop-src {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 36vh;
+  overflow: auto;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

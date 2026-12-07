@@ -22,6 +22,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component, Ref } from 'vue';
 import {
   Table, ArrowUpLeft, ArrowDownRight, ArrowLeft, ArrowRight, Minus,
+  ArrowUpToLine, ArrowDownToLine, CopyPlus,
   WandSparkles, AlignHorizontalSpaceAround, RefreshCw, ChevronRight, Focus, Check, ListEnd, Maximize, Minimize2,
   Search, Copy, ClipboardPaste, MoveHorizontal, Pencil, Columns2, BookOpen, WrapText,
   ImageDown, Move, RotateCcw, Palette, Lock,
@@ -70,6 +71,10 @@ const emit = defineEmits<{
   (e: 'op', op: 'insert' | TableOp): void;
   /** 格式动作（加粗/标题/引用/列表…）：分发逻辑在 Workbench，与快捷键同源 */
   (e: 'format', id: FormatId): void;
+  /** 段落级操作（功能组1-4）：整块上移/下移/复制光标所在段——与 CM 行侧手柄、
+   *  Ctrl+Shift+↑/↓/D 同源动作；分发与可编辑门禁（锁定阅读/阅读态拦截）在 Workbench */
+  (e: 'paragraphMove', dir: 'up' | 'down'): void;
+  (e: 'paragraphDuplicate'): void;
   /** 刷新当前标签：脏确认对话框与 reloadTab 全在 TabBar 内，这里只转达意图 */
   (e: 'refresh'): void;
   /** 页面全屏：三引擎三形态的分发在 Workbench.toggleFullscreen */
@@ -422,6 +427,21 @@ onBeforeUnmount(() => {
     </template>
     <!-- Markdown 源码语义的动作：只给 md 的编辑/分栏态（阅读态内容不是源码，.mh 与代码引擎没有这套语义） -->
     <template v-if="!mhOnly && !codeOnly && !isRead && !frameOnly">
+    <div class="mk-menu-sep" />
+
+    <!-- 段落级操作（功能组1-4）：整块上移/下移/复制，块边界由 mdParagraph 语法状态机判定（代码块/表格/公式不被拆断） -->
+    <button class="mk-menu-item" @click="emit('paragraphMove', 'up')">
+      <ArrowUpToLine class="mk-menu-ico" /><span>{{ t('editor.paragraph.moveUp') }}</span>
+      <kbd class="mk-menu-key">{{ modShiftHint('↑') }}</kbd>
+    </button>
+    <button class="mk-menu-item" @click="emit('paragraphMove', 'down')">
+      <ArrowDownToLine class="mk-menu-ico" /><span>{{ t('editor.paragraph.moveDown') }}</span>
+      <kbd class="mk-menu-key">{{ modShiftHint('↓') }}</kbd>
+    </button>
+    <button class="mk-menu-item" @click="emit('paragraphDuplicate')">
+      <CopyPlus class="mk-menu-ico" /><span>{{ t('editor.paragraph.duplicate') }}</span>
+      <kbd class="mk-menu-key">{{ modShiftHint('D') }}</kbd>
+    </button>
     <div class="mk-menu-sep" />
 
     <!-- 表格：光标在表内收进二级，表外只留「插入表格」一条 -->

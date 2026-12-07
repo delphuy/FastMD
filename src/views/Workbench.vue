@@ -21,6 +21,8 @@ import AppDialog from '../components/AppDialog.vue';
 import FolderPicker from '../components/FolderPicker.vue';
 import FloatTip from '../components/FloatTip.vue';
 import EditorCtxMenu from '../components/EditorCtxMenu.vue';
+// 段落源码浮窗（功能组1-4）：体积极小的常驻浮层，直接同步引入，不值得为它单开 chunk
+import ParagraphSourcePopover from '../components/ParagraphSourcePopover.vue';
 import DeskPet from '../components/DeskPet.vue';
 // docx-preview / xlsx 体积大（合计约 1.6MB 未压缩）且仅在点开对应文件时才渲染：
 // 懒加载拆出首屏 chunk（P1-7），模板用法不变
@@ -35,7 +37,7 @@ import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
 import { MdEditorV3Engine, CodeEditorEngine, WangEditorEngine, type EngineHandle } from '../adapters';
 import { cancelScrollRestore } from '../adapters/scrollRestore';
-import type { EditorCtxPayload } from '../adapters/IMarkdownEngine';
+import type { EditorCtxPayload, ParaSourcePayload } from '../adapters/IMarkdownEngine';
 import { modHint } from '../utils/keyHint';
 import { formatMarkdown } from '../utils/mdFormat';
 import { formatXml } from '../utils/markup';
@@ -2222,6 +2224,95 @@ async function onCtxPasteCode(): Promise<void> {
   engineRef.value?.insert(text);
 }
 
+// ---------------------------------------------------------------------------
+// 段落级操作（功能组1-4）：行侧手柄 / Ctrl+Shift+↑↓D 快捷键已在引擎内闭环，
+// 本层接管三件事——① 阅读态/分栏预览侧的段落源码浮窗（引擎 show/hideParaSource 事件）；
+// ② 右键菜单「上移/下移/复制段落」分发（与快捷键同源动作）；③ 浮窗上的复制/跳编辑。
+// ---------------------------------------------------------------------------
+
+/** 当前浮窗载荷：null = 收起。引擎侧 hideParaSource 无载荷也连发，故先判空省事 */
+const paraSource = ref<ParaSourcePayload | null>(null);
+/** 指针已进入浮窗：屏蔽延迟收起，允许从正文块滑进浮窗继续看 */
+const paraKeep = ref(false);
+/** 离开块后的延迟收起计时器（180ms：块 → 浮窗之间的过渡空隙不掉线） */
+let paraHideTimer: number | undefined;
+
+function cancelParaHide(): void {
+  if (paraHideTimer !== undefined) {
+    clearTimeout(paraHideTimer);
+    paraHideTimer = undefined;
+  }
+}
+
+/** 引擎上报段落源码切片（悬停正文块）：立即换载荷，浮窗组件自行量尺寸定位 */
+function onParaShow(p: ParaSourcePayload): void {
+  cancelParaHide();
+  paraSource.value = p;
+}
+
+/** 引擎上报离开正文块：延迟收起，给指针滑向浮窗留过渡时间 */
+function onParaHide(): void {
+  if (!paraSource.value) return;
+  cancelParaHide();
+  paraHideTimer = window.setTimeout(() => {
+    paraHideTimer = undefined;
+    if (!paraKeep.value) paraSource.value = null;
+  }, 180);
+}
+
+/** 指针进入浮窗：保持显示并取消待收起 */
+function onParaKeep(): void {
+  paraKeep.value = true;
+  cancelParaHide();
+}
+
+/** 指针离开浮窗：与离开正文块同待遇，重新走延迟收起 */
+function onParaClose(): void {
+  paraKeep.value = false;
+  onParaHide();
+}
+
+/** 浮窗「复制源码」：与右键「复制代码/复制全文」同一条剪贴板链路与提示口径 */
+async function onParaCopy(source: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(source);
+    editor.showToast(t('editor.paragraph.copied'), 'success');
+  } catch {
+    // WebView 剪贴板 API 被拒时给明确出路，别让人对着没反应的按钮猜
+    editor.showToast(t('workbench.toast.clipboardBlocked', { k: modHint('C') }), 'error');
+  }
+}
+
+/** 浮窗「跳到该段编辑」：先收浮窗，切编辑态后等布局就绪（nextTick + rAF）再按行定位
+ *  （scrollToLine 直达；cancelScrollRestore 先行让位，与 gotoLine 同节奏） */
+function onParaJump(line: number): void {
+  paraSource.value = null;
+  paraKeep.value = false;
+  cancelParaHide();
+  if (editor.mode !== 'edit') setMode('edit');
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      cancelScrollRestore();
+      engineRef.value?.scrollToLine(line);
+    });
+  });
+}
+
+/** 右键「上移/下移段落」：先收菜单 → 引擎门禁（锁定阅读/阅读态在 engineEditable 内拦截）
+ *  → 引擎单事务整块移动。失败静默：菜单项只在编辑态出现，块已在边界时的可见无反应即自解释 */
+function onCtxParagraphMove(dir: 'up' | 'down'): void {
+  editorCtx.value = null;
+  if (!engineEditable()) return;
+  mdEngineRef.value?.moveParagraph?.(dir);
+}
+
+/** 右键「复制段落」：同上链路；失败（光标不在段落块内等）同样静默 */
+function onCtxParagraphDuplicate(): void {
+  editorCtx.value = null;
+  if (!engineEditable()) return;
+  mdEngineRef.value?.duplicateParagraph?.();
+}
+
 /** 右键「复制全文」（阅读态 / .mh 编辑态）：取文口径在引擎——md 给 Markdown 源码（粘出去仍可编辑），
  *  .mh 给渲染后的纯文本（HTML 源码对读者没用）。选区复制不必给：只读正文本就能直接选中，Ctrl+C 是原生的。
  *  md 编辑/分栏态走下面那条 onCtxCopyAs 的飞窗，这里同时兼任飞窗第一项「复制原文」 */
@@ -2867,12 +2958,17 @@ onBeforeUnmount(() => {
   // 组件销毁时清掉未触发的提示定时器，避免回调访问已卸载的响应式状态
   for (const t of toasts.value) clearTimeout(t.timer);
   toasts.value = [];
+  cancelParaHide(); // 段落源码浮窗的延迟收起计时器同理
 });
 
 // 编辑器模式与 editorStore 保持一致
 watch(() => editor.mode, (m) => {
   const tab = tabs.activeTab;
   if (tab) tabs.updateTab(tab.id, { mode: m });
+  // 段落源码浮窗 fixed 定位不跟随模式切换后的滚动重排，切档即收起
+  paraSource.value = null;
+  paraKeep.value = false;
+  cancelParaHide();
 });
 </script>
 
@@ -3025,6 +3121,8 @@ watch(() => editor.mode, (m) => {
                   @open-link="onOpenLink"
                   @open-doc="onOpenDoc"
                   @editor-context="onEditorContext"
+                  @show-para-source="onParaShow"
+                  @hide-para-source="onParaHide"
                 />
                 <WangEditorEngine
                   v-if="wangEverMounted"
@@ -3290,7 +3388,20 @@ watch(() => editor.mode, (m) => {
       @bar-reset="onCtxBarReset"
       @copy-code="onCtxCopyCode"
       @paste-code="onCtxPasteCode"
+      @paragraph-move="onCtxParagraphMove"
+      @paragraph-duplicate="onCtxParagraphDuplicate"
       @dismiss="editorCtx = null"
+    />
+
+    <!-- 段落源码浮窗（功能组1-4）：阅读态/分栏预览侧悬停段落块触发；锁定阅读仍可看，
+         但不给「跳到该段编辑」（canEdit 隐藏该按钮，防锁定态被绕道切编辑） -->
+    <ParagraphSourcePopover
+      :payload="paraSource"
+      :can-edit="!tabs.activeTab?.readLocked"
+      @keep="onParaKeep"
+      @close="onParaClose"
+      @copy="onParaCopy"
+      @jump="onParaJump"
     />
 
     <!-- 全局浮动气泡提示（data-tip 委托） -->
