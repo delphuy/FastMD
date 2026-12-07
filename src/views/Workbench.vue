@@ -279,6 +279,11 @@ function beautifyActive() {
     editor.showToast(t('workbench.toast.previewReadonlyBeautify'), 'info');
     return;
   }
+  // 锁定阅读（坑 2 裁决）：美化会整篇改写文档，与一切编辑同罪拦截
+  if (tab.readLocked) {
+    editor.showToast(t('workbench.toast.readLocked'), 'info');
+    return;
+  }
   // SVG 源码走 markup 的保守格式化（重缩进 + 文本叶子收成一行；混合内容、
   // 未闭合标签整段原样，绝不替源码补结束标签）。
   // ★ 不给 .html：真实网页几乎全是「文本与子元素并存」的混合内容，保守规则
@@ -539,6 +544,14 @@ const isMdTab = computed(() => tabs.activeTab?.kind === 'md');
  *  .mh（wangEditor，无 CM 视口）与只读预览标签不消费该设置——顶栏快捷开关
  *  置灰的对齐口径与 EditorCtxMenu 专注模式项一致 */
 const typewritable = computed(() => !tabs.activeIsPreview && (isMdTab.value || isCodeTab.value));
+/** 锁定阅读入口可用（坑 2 裁决）：非预览标签皆可锁/解锁（预览类本来只读，锁无意义） */
+const readLockable = computed(() => !!tabs.activeTab && !tabs.activeIsPreview);
+/** 锁定时能切到 read 视图的标签：md/mh 三模式、html/svg 标记类有 Frame 渲染（isMarkupTab 同口径）。
+ *  code/text 无 read 档——锁定后保持 edit 形态，由 CM6 扩展（editable+事务过滤）兜底只读 */
+const readLockReadCapable = computed(() => {
+  const k = tabs.activeTab?.kind;
+  return k === 'md' || k === 'mh' || k === 'html' || k === 'svg';
+});
 /** 按激活标签种类路由到的引擎句柄（code/md/wang 三引擎并存时的统一出口）。
  *  ★ 预览类（docx/xlsx/image/pdf）必须显式返回 null：三引擎改为常驻后，
  *  隐藏的实例仍挂在 ref 上，路由错对象会让 Ctrl+F / 大纲跳转落到看不见的编辑器里
@@ -656,6 +669,15 @@ watch(
     }
   },
 );
+/** 激活标签的锁定态 → editor store 镜像（坑 2 裁决）：真源是 DocumentTab.readLocked，
+ *  StatusBar 等组件不依赖 tabs 也能读到；activeTab 变化（切标签）会让表达式重求值 */
+watch(
+  () => tabs.activeTab?.readLocked ?? false,
+  (v) => {
+    editor.readLocked = v;
+  },
+  { immediate: true },
+);
 /** ---- 按标签保存/恢复滚动位置（常驻的配套件，2026-10-17）----
  * 元素被 display:none 时浏览器会丢掉它的滚动位置，切回来读到 0；三引擎改常驻后
  * 不再销毁实例，但显隐仍然是 display:none，所以位置必须由上层按标签存。
@@ -762,9 +784,18 @@ async function openFilePath(
   }
 }
 
+/** 打开链路的模式预置守卫（坑 2 裁决）：openByPath 按 path 去重，命中已开标签只设
+ *  activeId 不动其 mode；若命中的是锁定阅读的标签，这里的 setMode 直写就是绕锁旁路
+ *  （目标已是激活标签时后续恢复 watch 也不会触发）。命中锁定标签则不预置，
+ *  让「切标签恢复 watch」把视图落回锁定标签存储的 read 模式 */
+function presetModeForOpen(mode: EditorMode, path: string) {
+  if (tabs.tabs.some((tb) => tb.path === path && tb.readLocked)) return;
+  editor.setMode(mode);
+}
+
 /** 新建文件直达编辑：全局视图切到编辑态（不改动用户的默认视图偏好） */
 async function openFileInEditMode(path: string) {
-  editor.setMode('edit');
+  presetModeForOpen('edit', path);
   await openFilePath(path, 'edit');
 }
 
@@ -776,7 +807,7 @@ const opensInEdit = (p: string): boolean => /\.(html?|svg|mh)$/i.test(p) || isCo
 async function openFileFromTree(path: string) {
   if ((await routeByType(path, false)) !== 'text') return;
   const mode: EditorMode = opensInEdit(path) ? 'edit' : 'read';
-  editor.setMode(mode);
+  presetModeForOpen(mode, path);
   await openFilePath(path, mode, true);
 }
 
@@ -784,7 +815,7 @@ async function openFileFromTree(path: string) {
 async function openFileFromTreeDbl(path: string) {
   if ((await routeByType(path)) !== 'text') return;
   const mode: EditorMode = opensInEdit(path) ? 'edit' : 'read';
-  editor.setMode(mode);
+  presetModeForOpen(mode, path);
   await openFilePath(path, mode, true);
 }
 
@@ -910,6 +941,7 @@ function newFromTemplate(tpl: MdTemplate) {
 async function onWelcomeContinue(path: string) {
   const tab = await openFilePath(path, 'edit');
   if (!tab) return; // 预览类/系统程序类已在 routeByType 分流，没有编辑态
+  if (tab.readLocked) return; // 锁定阅读的标签尊重锁（坑 2）：下方两行直写会把锁顶掉
   tab.mode = 'edit';
   editor.setMode('edit');
 }
@@ -1302,6 +1334,13 @@ onBeforeUnmount(() => {
 
 // ---------- 模式 / 主题 / 字号 ----------
 function setMode(m: EditorMode) {
+  // 锁定阅读（坑 2 裁决）：锁定期间拦截一切切回 edit/split 的操作——Alt+E/W 快捷键、
+  // 顶栏模式按钮、右键切模式、引擎功能栏上报全汇到这里。read 不拦（锁本就该停在读视图）。
+  // 锁定 code 标签按 Alt+E 也拦：它靠 CM6 只读扩展兜底，不代表可以切模式
+  if (tabs.activeTab?.readLocked && m !== 'read') {
+    editor.showToast(t('workbench.toast.readLocked'), 'info');
+    return;
+  }
   // 代码标签只支持编辑态：模式按钮已禁用，这里兜底拦截 Alt+E/W/R 快捷键
   if (isCodeTab.value && m !== 'edit') return;
   // 富文本（.mh）双形态：分栏禁用（编辑/阅读两态，阅读态带大纲）
@@ -1321,6 +1360,26 @@ function onMdRequestMode(m: EditorMode) {
 function onMhRequestMode(m: EditorMode) {
   if (!isMhTab.value) return;
   setMode(m);
+}
+/** 锁定阅读开关（坑 2 裁决）：顶栏快捷开关 / 状态栏按钮 / 编辑区右键菜单三路同源。
+ *  锁定：先存原视图快照 → 挂锁 → 有 read 档的标签（md/mh/html/svg）切到 read 视图；
+ *  无 read 档的 code 标签保持 edit 形态，只读性由 CM6 扩展兜底。
+ *  解锁：摘锁 → 恢复锁定前视图（锁定时本就在 read 态的保持 read，不额外动作） */
+function toggleReadLock() {
+  const tab = tabs.activeTab;
+  if (!tab || tabs.activeIsPreview) return;
+  if (!tab.readLocked) {
+    tab.readLockPrevMode = tab.mode;
+    tab.readLocked = true;
+    editor.showToast(t('workbench.toast.readLockOn'), 'success');
+    if (readLockReadCapable.value && tab.mode !== 'read') setMode('read');
+  } else {
+    tab.readLocked = false;
+    editor.showToast(t('workbench.toast.readLockOff'), 'success');
+    const prev = tab.readLockPrevMode;
+    // code 标签 prev 恒为 edit 且 editor.mode 已是 edit，prev !== editor.mode 自然排除
+    if (prev && prev !== 'read' && editor.mode !== prev) setMode(prev);
+  }
 }
 /** 页面全屏统一入口：F11、标签栏右键「全屏」、内容区右键「全屏」三条路共用。
  *  md 编辑/分栏与 .mh 各自已有内核/自建全屏实现（状态在引擎里，F11 与功能栏按钮同源），
@@ -1509,7 +1568,12 @@ function onFind(keyword: string, caseSensitive: boolean) {
  *  .mh 的内容模型是 HTML、命中口径不同（面板按去标签纯文本匹配，偏移对不上源码），
  *  阅读态没有可编辑文档，预览类标签无文本语义——三者都不提供替换入口 */
 const canReplace = computed(
-  () => !!tabs.activeTab && !tabs.activeIsPreview && !isMhTab.value && editor.mode !== 'read',
+  () =>
+    !!tabs.activeTab &&
+    !tabs.activeIsPreview &&
+    !isMhTab.value &&
+    editor.mode !== 'read' &&
+    !tabs.activeTab.readLocked, // 锁定阅读：CM 过滤器会静默丢替换且引擎仍返回成功，必须前置禁入口
 );
 
 /** 全文替换：命中偏移在 tab.content 上算（与面板「第 k 处」同序同数），交引擎带 expect 校验落盘。
@@ -2142,6 +2206,8 @@ async function onCtxCopyCode(): Promise<void> {
 /** 右键「粘贴代码」：剪贴板文本插到光标处，走 CM6 单事务 → Ctrl+Z 一步整体撤回 */
 async function onCtxPasteCode(): Promise<void> {
   editorCtx.value = null;
+  // 锁定阅读（坑 2）：粘贴属于改文档操作，前置拦截——CM 过滤器只会静默丢弃不报错
+  if (!engineEditable()) return;
   let text = '';
   try {
     text = await navigator.clipboard.readText();
@@ -2259,9 +2325,15 @@ function onCtxFormatMarkup(): void {
 /** CM6 编辑器是否持有焦点（v7 内核 = .cm-editor.cm-focused；CM5 的 .CodeMirror-focused 类已不存在） */
 const isEditorFocused = () => !!document.querySelector('.cm-editor.cm-focused');
 
-/** 格式类快捷键可编辑前提：文本/HTML 标签 + 非阅读态（MdEditor 已挂载）；阅读态给出明确提示 */
+/** 格式类快捷键可编辑前提：文本/HTML 标签 + 非阅读态（MdEditor 已挂载）；阅读态/锁定阅读态给出明确提示 */
 function engineEditable(): boolean {
   if (!tabs.activeTab || tabs.activeIsPreview) return false;
+  // 锁定阅读（坑 2）：锁定期一切改文档动作在此前置拦截，给锁定专属提示
+  // （格式快捷键、右键格式项、右键粘贴代码共用这道门；锁定 code 标签 mode='edit' 也在此被拦下）
+  if (tabs.activeTab.readLocked) {
+    editor.showToast(t('workbench.toast.readLocked'), 'info');
+    return false;
+  }
   if (editor.mode === 'read') {
     editor.showToast(t('workbench.toast.readonlyMode'), 'info');
     return false;
@@ -2816,6 +2888,8 @@ watch(() => editor.mode, (m) => {
       :code-tab="isCodeTab"
       :no-split="isMhTab"
       :typewritable="typewritable"
+      :read-locked="!!tabs.activeTab?.readLocked"
+      :read-lockable="readLockable"
       :exportable="canExportHtml"
       :printable="canPrintPdf"
       :exporting="exportingWord"
@@ -2830,6 +2904,7 @@ watch(() => editor.mode, (m) => {
       @save="saveActive"
       @save-as="saveActiveAs"
       @set-mode="setMode"
+      @toggle-read-lock="toggleReadLock"
       @toggle-theme="toggleTheme"
       @font="changeFont"
       @search="openGlobalSearch"
@@ -2908,6 +2983,7 @@ watch(() => editor.mode, (m) => {
                   :focus-mode="settings.settings.focusMode"
                   :focus-scope="settings.settings.focusScope"
                   :typewriter-mode="settings.settings.typewriterMode"
+                  :read-locked="!!tabs.activeTab?.readLocked"
                   :line-wrap="settings.settings.codeLineWrap"
                   :path="codeEditorPath"
                   @update:model-value="onCodeContentChange"
@@ -3038,7 +3114,7 @@ watch(() => editor.mode, (m) => {
       <OutlineRail v-if="outlineRailOn" :items="editor.outline" @goto="gotoOutline" />
     </div>
 
-    <StatusBar :mode="editor.mode" />
+    <StatusBar :mode="editor.mode" @toggle-read-lock="toggleReadLock" />
 
     <!-- 码猫跟随到编辑器：只给有正文的标签（预览类没有编辑/阅读语义）。
          欢迎页由 WelcomeDesk 自己那只负责，两个 v-if 互斥，不会同屏出现两只 -->
@@ -3192,6 +3268,7 @@ watch(() => editor.mode, (m) => {
       :preview-theme="settings.settings.previewTheme"
       :bar-mode="settings.settings.previewBarMode"
       :mode="editor.mode"
+      :read-locked="!!tabs.activeTab?.readLocked"
       @op="onTableOp"
       @format="onFormatFromMenu"
       @refresh="onCtxRefresh"
@@ -3206,6 +3283,7 @@ watch(() => editor.mode, (m) => {
       @copy-all="onCtxCopyAll"
       @copy-as="onCtxCopyAs"
       @mode="onCtxMode"
+      @toggle-read-lock="toggleReadLock"
       @layout="onCtxLayout"
       @preview-theme="onCtxPreviewTheme"
       @bar-mode="onCtxBarMode"

@@ -61,6 +61,11 @@ export interface DocumentTab {
   /** 读取时出现过无法解码的字节（正文已含 U+FFFD）：禁止就地保存，只能另存为 UTF-8 */
   hadDecodeErrors: boolean;
   mode: EditorMode;
+  /** 锁定阅读：文档级防误触锁（坑 2 裁决），标签级独立互不串台。
+   *  开启时强制 read 视图并拦截一切切回 edit/split 的操作；解锁恢复锁定前视图 */
+  readLocked?: boolean;
+  /** 锁定前的视图模式快照（解锁一键恢复用）；锁定时已在 read 态则不记 */
+  readLockPrevMode?: EditorMode;
   cursorLine: number;
   /** 内容种类（决定右侧内容区用哪个组件渲染） */
   kind: TabKind;

@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { Lock, LockOpen } from '@lucide/vue';
 import { useEditorStore } from '../stores/editorStore';
 import { useI18n } from '../i18n';
 import { useTabsStore } from '../stores/tabsStore';
 import type { EditorMode } from '../api/types';
 
 const props = defineProps<{ mode: EditorMode }>();
+
+/** 锁定阅读开关（坑 2）：状态读 editor.readLocked 镜像（不依赖 tabs），切换分发在 Workbench.toggleReadLock */
+const emit = defineEmits<{ (e: 'toggleReadLock'): void }>();
 
 const editor = useEditorStore();
 const tabs = useTabsStore();
@@ -41,6 +45,18 @@ const modeText = computed(() => ({ edit: t('statusbar.modeEdit'), split: t('stat
     </template>
     <span class="sep" />
     <span class="item">{{ modeText }}</span>
+    <!-- 锁定阅读开关（坑 2）：预览标签无编辑语义不显示；锁定中点亮 accent -->
+    <button
+      v-if="tabs.activeTab && !tabs.activeIsPreview"
+      class="item sb-lock"
+      :class="{ on: editor.readLocked }"
+      :aria-pressed="editor.readLocked ? 'true' : 'false'"
+      :aria-label="t('statusbar.readLock')"
+      v-tip="editor.readLocked ? t('statusbar.readLockTipOn') : t('statusbar.readLockTipOff')"
+      @click="emit('toggleReadLock')"
+    >
+      <component :is="editor.readLocked ? Lock : LockOpen" class="sb-lock-ico" />
+    </button>
     <template v-if="tabs.activeTab">
       <span class="sep" />
       <span class="item">{{ tabs.activeTab.encoding }}</span>
@@ -80,4 +96,18 @@ const modeText = computed(() => ({ edit: t('statusbar.modeEdit'), split: t('stat
 .item.warn { color: var(--mk-warn); }
 .sep { width: 1px; height: 10px; background: var(--mk-border); }
 .spacer { flex: 1; }
+/* 锁定阅读按钮：复位原生按钮样式，默认与读数同色，hover 点亮，锁定中用 accent 表达「上锁」 */
+.sb-lock {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mk-fg-muted);
+  cursor: pointer;
+  font: inherit;
+}
+.sb-lock:hover { color: var(--mk-fg); }
+.sb-lock.on { color: var(--mk-accent); }
+.sb-lock-ico { width: 11px; height: 11px; }
 </style>

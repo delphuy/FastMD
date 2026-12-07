@@ -35,6 +35,9 @@ const props = defineProps<{
   lineWrap?: boolean;
   /** 打字机模式（设置-编辑器，与 md 引擎同一开关）：光标行保持视口垂直居中 */
   typewriterMode?: boolean;
+  /** 锁定阅读（坑 2 裁决）：激活标签的文档级防误触锁。锁定 = editable 关 + 文档变更事务
+   *  一律丢弃（编辑器内打字/粘贴/撤销全静默失效）；外层已守门拦「假成功」提示，这里只做最后防线 */
+  readLocked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -54,6 +57,19 @@ let langSeq = 0;
 const themeComp = new Compartment();
 const langComp = new Compartment();
 const wrapComp = new Compartment();
+const lockComp = new Compartment();
+
+/** 锁定阅读扩展（坑 2 裁决）：CM6 层双保险。
+ *  ① editable.of(false)：DOM 不可编辑，用户输入（打字/粘贴/拖放）不再产生事务；
+ *  ② transactionFilter：编程派发的文档变更（引擎 replaceDocText/replaceRange/insert、
+ *    undo/redo 等）也一律丢弃——返回空数组即「事务被替换为零个 spec」→ 文档不变。
+ *    注意 CM6 的 filter 签名只接受 TransactionSpec | TransactionSpec[]（不能返回 false）；
+ *    非文档事务（选区/滚动/Compartment 重配）原样直通，锁定期间仍可选中复制。
+ *  切标签的内容替换（modelValue watcher）带 filter:false 绕过本过滤器，不受锁影响 */
+const readLockExt = [
+  EditorView.editable.of(false),
+  EditorState.transactionFilter.of((tr) => (tr.docChanged ? [] : tr)),
+];
 
 /** 语言查找键：取路径最后一段完整文件名（codeLanguage 先查文件名表再查扩展名表，
  *  Cargo.lock / Dockerfile / .editorconfig 等特殊全名才能命中） */
@@ -123,6 +139,7 @@ onMounted(() => {
         themeComp.of(props.theme === 'dark' ? codeDarkTheme : codeLightTheme),
         langComp.of([]),
         wrapComp.of(props.lineWrap ? EditorView.lineWrapping : []),
+        lockComp.of(props.readLocked ? readLockExt : []),
         keymap.of([
           {
             key: 'Mod-s',
@@ -151,12 +168,21 @@ watch(
   },
 );
 
-// 外部内容替换（切文件/会话恢复/另存）：仅在与当前 doc 不同时回写，避免光标跳回文档头
+// 外部内容替换（切文件/会话恢复/另存）：仅在与当前 doc 不同时回写，避免光标跳回文档头。
+// filter:false 让这次替换绕过锁定过滤器——锁定两个 code 标签之间互切时内容必须能换上
 watch(
   () => props.modelValue,
   (v) => {
     if (!view || view.state.doc.toString() === v) return;
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v } });
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v }, filter: false });
+  },
+);
+
+// 锁定阅读翻转（Compartment 重配，不重建视图/内容）：外层 Workbench 传激活标签的锁状态
+watch(
+  () => props.readLocked,
+  (on) => {
+    view?.dispatch({ effects: lockComp.reconfigure(on ? readLockExt : []) });
   },
 );
 

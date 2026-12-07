@@ -15,6 +15,9 @@ export default {
       modeEdit: '仅编辑',
       modeSplit: '分栏',
       modeRead: '阅读',
+      readLock: '锁定阅读',
+      readLockTipOn: '已锁定阅读，点击解锁后可编辑',
+      readLockTipOff: '点击开启锁定阅读，防止误触改动',
     },
   },
   en: {
@@ -30,6 +33,9 @@ export default {
       modeEdit: 'Edit',
       modeSplit: 'Split',
       modeRead: 'Read',
+      readLock: 'Read lock',
+      readLockTipOn: 'Read locked — click to unlock for editing',
+      readLockTipOff: 'Click to enable read lock and prevent accidental edits',
     },
   },
 };

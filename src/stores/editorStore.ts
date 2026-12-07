@@ -43,6 +43,9 @@ export const useEditorStore = defineStore('editor', {  state: () => ({
     pageFull: false,
     /** 预览区实时 HTML（导出/打印用） */
     previewHtml: '',
+    /** 锁定阅读：激活标签 readLocked 的镜像（真源是 DocumentTab，由 Workbench watch 同步）。
+     *  放这里是为了让 StatusBar 等不依赖 tabs 的组件直接读 */
+    readLocked: false,
     /** 全局轻提示 */
     toast: { seq: 0, text: '', kind: 'info' as 'info' | 'error' | 'success' },
   }),

@@ -24,7 +24,7 @@ import {
   Table, ArrowUpLeft, ArrowDownRight, ArrowLeft, ArrowRight, Minus,
   WandSparkles, AlignHorizontalSpaceAround, RefreshCw, ChevronRight, Focus, Check, ListEnd, Maximize, Minimize2,
   Search, Copy, ClipboardPaste, MoveHorizontal, Pencil, Columns2, BookOpen, WrapText,
-  ImageDown, Move, RotateCcw, Palette,
+  ImageDown, Move, RotateCcw, Palette, Lock,
   FileCode2, MessageSquareText, MessagesSquare,
   Text, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6,
   Bold, Italic, Quote, Code, SquareCode, List, ListOrdered, ListTodo, Link,
@@ -63,6 +63,8 @@ const props = defineProps<{
   barMode?: PreviewBarMode;
   /** 当前形态：决定「版式」给不给（md 分栏态不挂 layout--* 类），以及模式项该列哪几档 */
   mode?: EditorMode;
+  /** 锁定阅读（坑 2）：激活标签已上锁——本项打勾，点击切换（分发在 Workbench.toggleReadLock） */
+  readLocked?: boolean;
 }>();
 const emit = defineEmits<{
   (e: 'op', op: 'insert' | TableOp): void;
@@ -103,6 +105,8 @@ const emit = defineEmits<{
   /** 代码引擎两项：复制/粘贴的剪贴板与提示在 Workbench */
   (e: 'copyCode'): void;
   (e: 'pasteCode'): void;
+  /** 锁定阅读开关（坑 2）：上锁/解锁与恢复锁定前视图的分发都在 Workbench.toggleReadLock */
+  (e: 'toggleReadLock'): void;
   (e: 'dismiss'): void;
 }>();
 
@@ -312,6 +316,12 @@ onBeforeUnmount(() => {
     <button v-if="codeOnly" class="mk-menu-item" @click="emit('toggleWrap')">
       <WrapText class="mk-menu-ico" /><span>{{ t('workbench.ctx.wordWrap') }}</span>
       <Check v-if="lineWrap" class="ctx-check" />
+    </button>
+    <!-- 锁定阅读（坑 2）：标签级防误触锁，开启后拦截一切切回编辑/分栏的操作；
+         阅读态正是锁定的目标形态（阅读态也要能上锁/解锁），预览窗格（frameOnly）无编辑语义不给 -->
+    <button v-if="!frameOnly" class="mk-menu-item" @click="emit('toggleReadLock')">
+      <Lock class="mk-menu-ico" /><span>{{ t('workbench.ctx.readLock') }}</span>
+      <Check v-if="readLocked" class="ctx-check" />
     </button>
     <!-- 格式化：只给 SVG 源码（markup 保守美化，与 Ctrl+Shift+F 同源）。
          其余代码文件不给——缩进规则对 json/css/js 并不适用，还会跟各自既有的格式习惯打架；

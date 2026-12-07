@@ -5,7 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   List, FolderOpen, Folder, FolderPlus, FilePlus2, Save, SaveAll,
   Pencil, Columns2, BookOpen,   Search, FileCode2, Printer,
-  Sun, Moon, Settings, Minus, Plus, Download,
+  Sun, Moon, Settings, Minus, Plus, Download, Lock,
   PanelLeftOpen, PanelLeftClose,
   FileText, ArrowRightLeft, FileType, ImageDown,
   Minus as WinMin, Square, Copy, X,
@@ -45,6 +45,10 @@ const props = defineProps<{
   exporting?: boolean;
   /** 顶栏模式切换三按钮组位置（设置-外观「模式位置」）：center 顶栏居中（默认）/ left 跟随左侧功能区 */
   modeBarPosition?: 'center' | 'left';
+  /** 锁定阅读（坑 2）：激活标签已上锁——模式组除「阅读」档外禁用并挂锁角标 */
+  readLocked?: boolean;
+  /** 锁定阅读开关可用（有活动标签且非只读预览）：false 时快捷开关置灰（预览标签无编辑语义） */
+  readLockable?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -71,6 +75,8 @@ const emit = defineEmits<{
   (e: 'settings'): void;
   (e: 'github'): void;
   (e: 'update', url: string): void;
+  /** 锁定阅读开关（坑 2）：上锁/解锁与恢复锁定前视图的分发都在 Workbench.toggleReadLock */
+  (e: 'toggleReadLock'): void;
 }>();
 
 // 更新检测：挂载时向 GitHub 查询最新 Release，与本地版本比较；点击后后台下载并提示重启
@@ -600,6 +606,21 @@ function onDocKeydown(e: KeyboardEvent) {
       <span class="mini-track" :class="{ on: typewriterOn }" aria-hidden="true"><span class="mini-knob" /></span>
     </button>
 
+    <!-- 锁定阅读快捷开关（坑 2）：开启即切阅读态并拦截一切切回编辑/分栏的操作，防误触改动；
+         置灰本身即提示（disabled 上 v-tip 不触发），无标签/只读预览时不可用 -->
+    <button
+      class="tb-btn tb-btn--text autosave-btn"
+      role="switch"
+      :disabled="!readLockable"
+      :aria-checked="readLocked ? 'true' : 'false'"
+      :aria-label="t('toolbar.readLock')"
+      v-tip="!readLockable ? t('toolbar.readLockUnavailable') : readLocked ? t('toolbar.readLockTipOn') : t('toolbar.readLockTipOff')"
+      @click="emit('toggleReadLock')"
+    >
+      <span class="label">{{ t('toolbar.readLock') }}</span>
+      <span class="mini-track" :class="{ on: readLocked, 'mk-read-locked': readLocked }" aria-hidden="true"><span class="mini-knob" /></span>
+    </button>
+
     <div class="divider" />
 
     <button class="tb-btn tb-btn--text" :disabled="!hasActive" @click="emit('save')" v-tip="t('toolbar.saveTip')">
@@ -625,12 +646,14 @@ function onDocKeydown(e: KeyboardEvent) {
         :key="m.key"
         class="tb-btn tb-btn--icon"
         :class="{ 'tb-btn--active': mode === m.key }"
-        :disabled="(codeTab && m.key !== 'edit') || (noSplit && m.key === 'split')"
+        :disabled="(codeTab && m.key !== 'edit') || (noSplit && m.key === 'split') || (readLocked && m.key !== 'read')"
         :aria-label="m.label"
-        v-tip="(codeTab && m.key !== 'edit') || (noSplit && m.key === 'split') ? undefined : `${m.label} (${m.hint})`"
+        v-tip="(codeTab && m.key !== 'edit') || (noSplit && m.key === 'split') ? undefined : readLocked && m.key !== 'read' ? t('toolbar.readLockTipOn') : `${m.label} (${m.hint})`"
         @click="emit('set-mode', m.key)"
       >
         <component :is="m.icon" class="icon" />
+        <!-- 锁定期非「阅读」档挂小锁角标（置灰不触发 v-tip，角标即提示） -->
+        <Lock v-if="readLocked && m.key !== 'read'" class="lock-badge" />
         <span v-if="mode === m.key" class="active-dot" />
       </button>
     </div>
@@ -857,6 +880,18 @@ function onDocKeydown(e: KeyboardEvent) {
 }
 .mini-track.on { background: var(--mk-accent); }
 .mini-track.on .mini-knob { transform: translateX(10px); }
+/* 锁定阅读轨道：显式锚定 accent（与自动保存/打字机开关同色系，锁定语义靠模式组锁角标表达） */
+.mini-track.mk-read-locked.on { background: var(--mk-accent); }
+/* 模式组锁角标：锁定期非「阅读」档置灰并在右上角挂小锁 */
+.lock-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  color: var(--mk-fg-muted);
+  pointer-events: none;
+}
 
 /* 顶栏按钮的键盘焦点：底色之外补一圈内描边（inset 不占布局、不会被顶栏裁掉）。
    只用 --mk-active 底色在浅色主题下对比度约 1.1:1，键盘用户看不出焦点在哪；
