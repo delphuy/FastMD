@@ -139,7 +139,8 @@ pub fn run() -> tauri::Result<()> {
             }
         })
         .setup(|app| {
-            let settings = services::settings_service::load(app.handle()).ok();
+            // mut：便携态下盘符漂移修复需要就地改写（见下方 remap_paths_on_drive_change）
+            let mut settings = services::settings_service::load(app.handle()).ok();
 
             // 底色按主题预设好之后再显示窗口（配置里 visible:false，见 theme_background 注释）
             match app.get_webview_window("main") {
@@ -157,6 +158,29 @@ pub fn run() -> tauri::Result<()> {
                 }
                 // 理论上到不了这里：配置窗口在 setup 之前就已创建
                 None => eprintln!("[fastmd][warn] 未找到 main 窗口，跳过显示"),
+            }
+
+            // 便携模式（功能清单#26）：EXE 同级 fastmd-data 存在且可写即激活。
+            // 该目录不在 tauri.conf.json 的静态 asset scope（$APPCONFIG/**）内，
+            // 须运行时补放行（预览临时文档等 asset:// 加载依赖它）；用户文档
+            // （收藏/最近）也可能就放在便携目录里，白名单一并预授。
+            // 盘符漂移修复也只在此态执行，改动了就立即持久化——必须在下方
+            // grant_session_roots 克隆 settings 之前完成，恢复的授权才会用新路径。
+            if let Some(exe_dir) = services::paths_service::exe_dir() {
+                if let Some(portable_dir) = services::paths_service::resolve_data_dir(&exe_dir) {
+                    if let Err(e) = app.asset_protocol_scope().allow_directory(&portable_dir, true) {
+                        eprintln!("[fastmd][warn] 便携目录 asset 放行失败: {e}");
+                    }
+                    app.state::<state::AppState>().grant_root(&portable_dir);
+                    if let Some(s) = settings.as_mut() {
+                        if services::paths_service::remap_paths_on_drive_change(s, &exe_dir) {
+                            if let Err(e) = services::settings_service::save(app.handle(), s) {
+                                // 迁移失败不致命：下次启动还有机会重试
+                                eprintln!("[fastmd][warn] 盘符漂移迁移持久化失败: {e}");
+                            }
+                        }
+                    }
+                }
             }
 
             // 会话目录授权挪到后台线程（见 grant_session_roots 注释）
@@ -242,6 +266,9 @@ pub fn run() -> tauri::Result<()> {
             // 设置
             commands::settings_cmd::get_settings,
             commands::settings_cmd::set_settings,
+            // 便携模式（功能清单#26）：关于页展示 + 数据目录定位
+            commands::settings_cmd::get_portable_status,
+            commands::settings_cmd::reveal_data_dir,
             // 系统字体（设置-外观「字体」下拉）
             commands::system_fonts::list_system_fonts,
             // 会话快照（标签页 + 未保存草稿，更新重启/崩溃恢复）

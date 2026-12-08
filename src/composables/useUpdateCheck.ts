@@ -1,7 +1,7 @@
 import { ref, onMounted } from 'vue';
 import { getVersion } from '@tauri-apps/api/app';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { call } from '../api/ipc';
+import { call, IpcError } from '../api/ipc';
 
 export type UpdateState = 'idle' | 'checking' | 'available' | 'uptodate' | 'error';
 export type DownloadState = 'idle' | 'downloading' | 'downloaded' | 'error';
@@ -65,6 +65,16 @@ const downloadState = ref<DownloadState>('idle');
 const progress = ref<ProgressPayload | null>(null);
 const downloadedPath = ref<string | null>(null);
 const downloadError = ref('');
+
+// 便携模式（功能清单#26）：后端对 download_update / apply_update 返回固定错误码
+// UNSUPPORTED（便携包不做应用内更新），前端据此分流为「引导去发布页」
+// 而不是普通下载失败。顶栏与设置·关于页共享同一份状态。
+const portableUnsupported = ref(false);
+
+/** 捕获是否为便携模式拒绝（固定 UNSUPPORTED 码） */
+function isPortableRejected(e: unknown): boolean {
+  return e instanceof IpcError && e.code === 'UNSUPPORTED';
+}
 
 // 进度事件监听：应用生命周期内惰性注册一次，组件卸载不解绑（顶栏/设置页共享同一份进度）
 let unlistenProgress: UnlistenFn | null = null;
@@ -143,10 +153,12 @@ async function startDownload() {
     downloadedPath.value = path;
     downloadState.value = 'downloaded';
     progress.value = null;
+    portableUnsupported.value = false;
   } catch (e) {
     downloadState.value = 'error';
     progress.value = null;
     downloadError.value = e instanceof Error ? e.message : String(e);
+    portableUnsupported.value = isPortableRejected(e);
   }
 }
 
@@ -159,6 +171,7 @@ async function applyUpdate() {
   } catch (e) {
     downloadState.value = 'error';
     downloadError.value = e instanceof Error ? e.message : String(e);
+    portableUnsupported.value = isPortableRejected(e);
   }
 }
 
@@ -186,6 +199,7 @@ export function useUpdateCheck() {
     progress,
     downloadedPath,
     downloadError,
+    portableUnsupported,
     check,
     startDownload,
     applyUpdate,

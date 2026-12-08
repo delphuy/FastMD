@@ -298,6 +298,17 @@ export interface FolderAppearance {
 /** 码猫提示话量三档（设置-码猫；与 petStore 的限流间隔一一对应） */
 export type PetTipsLevel = 'quiet' | 'normal' | 'chatty';
 
+/** 便携模式运行时状态（功能清单#26）：设置-关于页展示当前数据形态。
+ *  与 Rust 侧 models.rs 的 PortableStatus 镜像（serde camelCase） */
+export interface PortableStatus {
+  /** 便携态是否激活（EXE 同级 fastmd-data 存在且可写） */
+  isPortable: boolean;
+  /** 实际生效的数据目录（便携 = EXE 同级 fastmd-data；安装 = 系统配置目录） */
+  dataDir: string;
+  /** 安装态下是否具备切换条件（EXE 同级可写）；便携态恒 false */
+  canEnable: boolean;
+}
+
 /** 文件树排序：名称 / 修改时间 / 大小，各两向 */
 export type FileTreeSort =
   | 'name-asc'

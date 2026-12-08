@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Download, ExternalLink, SquareArrowOutUpRight, Info, Keyboard, Palette, RefreshCw, SlidersHorizontal } from '@lucide/vue';
 import pkg from '../../package.json';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -7,12 +7,13 @@ import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useI18n } from '../i18n';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { openUrl } from '../api/fileApi';
+import { getPortableStatus, revealDataDir } from '../api/settingsApi';
 import { flushSessionSnapshot } from '../utils/sessionSnapshot';
 import { BRAND_NAME } from '../utils/brand';
 import { altKey, modKey, shiftKey } from '../utils/keyHint';
 import { PREVIEW_THEMES } from '../utils/previewTheme';
 import { normalizeFolderKey } from '../utils/folderAppearance';
-import type { AppSettings, FolderAppearance } from '../api/types';
+import type { AppSettings, FolderAppearance, PortableStatus } from '../api/types';
 import { FONT_MAX, FONT_MIN } from '../api/types';
 import SettingsHintIcon from './SettingsHintIcon.vue';
 import FontFamilyPicker from './FontFamilyPicker.vue';
@@ -61,6 +62,7 @@ const {
   latestVersion,
   releaseUrl,
   downloadState,
+  portableUnsupported,
   check,
   startDownload,
   applyUpdate,
@@ -109,6 +111,36 @@ async function onSettingsUpdateClick() {
     return;
   }
   void startDownload();
+}
+
+// ---- 便携模式（功能清单#26）：关于页展示当前数据形态 + 数据目录定位 ----
+// 每次打开设置弹窗都重新拉取（弹窗按 v-if 挂载）：用户可能刚把 U 盘换上，
+// 状态必须新鲜，不做会话缓存
+const portable = ref<PortableStatus | null>(null);
+onMounted(async () => {
+  portable.value = await getPortableStatus().catch(() => null);
+});
+
+/** 模式说明：安装态给切换指引（按 canEnable 分两档），便携态说明数据随行 */
+const portableHint = computed(() => {
+  const p = portable.value;
+  if (!p) return '';
+  if (p.isPortable) return t('settings.portable.portableHint');
+  return p.canEnable
+    ? t('settings.portable.enableHint')
+    : t('settings.portable.enableHintDenied');
+});
+
+/** 模式标签文字：拉取前/失败显示占位「—」，不默认安装态误导 */
+const portableModeText = computed(() => {
+  const p = portable.value;
+  if (!p) return '—';
+  return p.isPortable ? t('settings.portable.portable') : t('settings.portable.installed');
+});
+
+/** 打开数据目录（应用内部目录，后端不走授权白名单）；失败静默（探索器噪声不打扰用户） */
+function onRevealDataDir() {
+  void revealDataDir().catch(() => undefined);
 }
 
 /**
@@ -1067,9 +1099,19 @@ onBeforeUnmount(onDragEnd);
                     <ExternalLink :size="12" />
                     <span>{{ t('settings.goRelease') }}</span>
                   </button>
-                  <!-- 有新版：直接触发顶栏同款下载逻辑（状态单例共享，进度实时反映在顶栏进度环上） -->
+                  <!-- 便携态被后端拒绝（UNSUPPORTED）：应用内更新改道发布页，不再提供必然失败的下载入口 -->
                   <button
-                    v-if="updateState === 'available'"
+                    v-if="portableUnsupported"
+                    class="link-btn"
+                    @click="openUrl(releaseUrl).catch(() => undefined)"
+                  >
+                    <ExternalLink :size="12" />
+                    <span>{{ t('settings.goRelease') }}</span>
+                  </button>
+                  <!-- 有新版：直接触发顶栏同款下载逻辑（状态单例共享，进度实时反映在顶栏进度环上）；
+                       便携态已改道发布页后不再重复展示下载按钮 -->
+                  <button
+                    v-if="updateState === 'available' && !portableUnsupported"
                     class="link-btn"
                     :disabled="downloadState === 'downloading'"
                     @click="onSettingsUpdateClick"
@@ -1078,6 +1120,30 @@ onBeforeUnmount(onDragEnd);
                     <span>{{ settingsUpdateBtnText }}</span>
                   </button>
                 </div>
+              </div>
+              <!-- 便携模式（功能清单#26）：当前数据形态标签 + 打开数据目录 -->
+              <div class="grow">
+                <div class="grow-left">
+                  <span class="grow-label">{{ t('settings.portable.mode') }}</span>
+                  <span class="mk-portable-tag" :class="{ on: portable?.isPortable }">{{ portableModeText }}</span>
+                </div>
+                <div class="grow-actions">
+                  <button class="link-btn" :disabled="!portable" @click="onRevealDataDir">
+                    <ExternalLink :size="12" />
+                    <span>{{ t('settings.portable.reveal') }}</span>
+                  </button>
+                </div>
+              </div>
+              <!-- 数据目录：行内省略显示，完整路径走 title 悬浮 -->
+              <div class="grow">
+                <div class="grow-left">
+                  <span class="grow-label">{{ t('settings.portable.dataDir') }}</span>
+                  <span class="portable-dir" :title="portable?.dataDir || ''">{{ portable?.dataDir || '—' }}</span>
+                </div>
+              </div>
+              <!-- 模式说明：便携态讲数据随行与更新改道；安装态按 canEnable 给切换指引 -->
+              <div v-if="portableHint" class="grow">
+                <span class="portable-hint">{{ portableHint }}</span>
               </div>
             </div>
           </template>
@@ -1326,4 +1392,35 @@ kbd {
 }
 .update-status.available { color: var(--mk-ok); }
 .update-status.error { color: var(--mk-warn); }
+
+/* ---- 便携模式（功能清单#26）：模式标签 / 数据目录 / 模式说明 ---- */
+/* 模式标签：与 .ver 同语言的胶囊；便携态点亮为语义绿 */
+.mk-portable-tag {
+  font-size: 11px;
+  border: 1px solid var(--mk-border);
+  color: var(--mk-fg-muted);
+  border-radius: 999px;
+  padding: 0 8px;
+  line-height: 1.7;
+  flex: none;
+}
+.mk-portable-tag.on {
+  border-color: var(--mk-ok);
+  color: var(--mk-ok);
+}
+/* 数据目录：长路径行内省略，完整值由 title 悬浮展示 */
+.portable-dir {
+  font-size: 12px;
+  color: var(--mk-fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+/* 模式说明：安装态给切换指引、便携态讲数据随行 */
+.portable-hint {
+  font-size: 12px;
+  color: var(--mk-fg-muted);
+  line-height: 1.6;
+}
 </style>

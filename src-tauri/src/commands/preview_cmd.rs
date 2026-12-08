@@ -2,21 +2,19 @@ use std::fs;
 use std::path::PathBuf;
 
 use tauri::async_runtime::spawn_blocking;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::error::{AppError, AppResult};
 
-/// HTML 预览文档的落盘目录：`$APPCONFIG/preview`。
+/// HTML 预览文档的落盘目录：数据目录下的 `preview/`（便携态随 EXE 走，功能清单#26）。
 ///
 /// 预览必须走真实 URL 而不是 iframe srcdoc：srcdoc 文档继承主窗口 CSP
 /// （`script-src 'self'`），页面自带的脚本会被静默拦掉，只有独立 policy
-/// container 的 URL 加载才允许执行。该目录天然在 asset 协议 scope 内
-/// （tauri.conf.json 的 `$APPCONFIG/**`），无需额外授权。
+/// container 的 URL 加载才允许执行。安装态该目录天然在 asset 协议 scope 内
+/// （tauri.conf.json 的 `$APPCONFIG/**`）；便携态由 lib.rs setup 对 fastmd-data
+/// 运行时补放行（allow_directory），此处无需感知。
 fn preview_dir(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| AppError::Internal(format!("无法定位配置目录: {e}")))?
+    let dir = crate::services::paths_service::app_data_dir(app)?
         .join("preview");
     fs::create_dir_all(&dir)?;
     Ok(dir)
@@ -70,7 +68,8 @@ pub async fn delete_preview_doc(app: AppHandle, name: String) -> AppResult<()> {
 /// 里面是用户文档的明文副本，不该跨会话留着；崩溃残留也靠这一步收掉。
 /// 目录不存在时静默返回，此时前端尚未挂载，不存在正在使用的预览文件。
 pub fn prune_at_startup(app: &AppHandle) {
-    let Ok(dir) = app.path().app_config_dir() else {
+    // 定位失败静默返回：清理是尽力而为，此时前端尚未挂载（同替换前语义）
+    let Ok(dir) = crate::services::paths_service::app_data_dir(app) else {
         return;
     };
     let dir = dir.join("preview");

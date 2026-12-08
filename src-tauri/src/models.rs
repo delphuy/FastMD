@@ -655,3 +655,17 @@ pub struct CssTemplateMeta {
     /// 模板 CSS 全文（导出时由前端追加在收集样式之后）
     pub css: String,
 }
+
+/// 便携模式运行时状态（功能清单#26）：设置-关于页展示的只读快照，
+/// 由 services::paths_service 每次现算，不落盘。
+/// 字段与 src/api/types.ts 的 PortableStatus 镜像（serde camelCase）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableStatus {
+    /// 便携态是否激活（EXE 同级 fastmd-data 存在且可写）
+    pub is_portable: bool,
+    /// 实际生效的数据目录（便携 = fastmd-data；安装 = $APPCONFIG）
+    pub data_dir: String,
+    /// 安装态下是否具备切换条件（EXE 同级可写；便携态恒 false）
+    pub can_enable: bool,
+}

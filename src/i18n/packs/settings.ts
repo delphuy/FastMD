@@ -226,6 +226,18 @@ export default {
       updateAvailable: '发现新版本 v{latest}',
       updateError: '检查失败（网络原因），可前往发布页手动查看',
       updateNotChecked: '尚未检测',
+      // 便携模式（功能清单#26）：关于页展示当前数据形态与切换指引
+      portable: {
+        mode: '数据模式',
+        installed: '安装模式',
+        portable: '便携模式',
+        dataDir: '数据目录',
+        reveal: '打开数据目录',
+        portableHint:
+          '设置与文档数据随程序目录存放，整体拷入 U 盘即可带走；应用内更新已停用，请前往发布页获取便携包',
+        enableHint: '在程序所在目录新建名为 fastmd-data 的文件夹并重启，即可切换为便携模式',
+        enableHintDenied: '当前程序目录不可写，无法切换为便携模式',
+      },
     },
   },
   en: {
@@ -444,6 +456,18 @@ export default {
       updateAvailable: 'New version v{latest} available',
       updateError: 'Check failed (network issue). Visit the release page to check manually',
       updateNotChecked: 'Not checked yet',
+      // Portable mode (feature list #26): current data layout on the About page
+      portable: {
+        mode: 'Data mode',
+        installed: 'Installed',
+        portable: 'Portable',
+        dataDir: 'Data directory',
+        reveal: 'Open data directory',
+        portableHint:
+          'Settings and document data travel with the app folder — copy it to a USB drive and go. In-app updates are disabled; get portable builds from the release page',
+        enableHint: 'Create a folder named fastmd-data next to the app executable and restart to switch to portable mode',
+        enableHintDenied: 'The app folder is not writable; portable mode cannot be enabled',
+      },
     },
   },
 };

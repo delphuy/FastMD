@@ -2,21 +2,19 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{AppSettings, FavoriteItem, FolderAppearance};
 
 const FILE_NAME: &str = "settings.json";
 
-/// 设置文件路径：`$APPCONFIG/settings.json`（Windows: %APPDATA%\<identifier>\settings.json）。
+/// 设置文件路径：数据目录下的 `settings.json`（安装态 $APPCONFIG，便携态
+/// EXE 同级 fastmd-data，功能清单#26；统一经 paths_service::app_data_dir 解析）。
 /// 注：MVP 未引入 tauri-plugin-store，由本服务直接读写（字段简单、无并发写场景），
-/// 行为与 ADR-08 等价（落 app config 目录），后续如需迁移到 store 插件仅改本文件。
+/// 行为与 ADR-08 等价（落应用配置目录），后续如需迁移到 store 插件仅改本文件。
 pub fn config_path(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| crate::error::AppError::Internal(format!("无法定位配置目录: {e}")))?;
+    let dir = crate::services::paths_service::app_data_dir(app)?;
     fs::create_dir_all(&dir)?;
     Ok(dir.join(FILE_NAME))
 }

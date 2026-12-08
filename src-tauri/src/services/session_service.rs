@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::error::{AppError, AppResult};
 use crate::models::ReadingPosMap;
@@ -15,14 +15,12 @@ use crate::models::ReadingPosMap;
 
 const FILE_NAME: &str = "session.json";
 
-/// 会话快照文件路径：`$APPCONFIG/session.json`（与 settings.json 同目录）。
+/// 会话快照文件路径：数据目录下的 `session.json`（与 settings.json 同目录，
+/// 便携态随 EXE 走——功能清单#26，经 paths_service::app_data_dir 统一解析）。
 /// 快照属易变运行状态，独立于 settings.json，避免污染用户显式偏好。
-/// NSIS 覆盖安装 / macOS 替换 .app 均不触碰该目录，更新重启后可完整恢复。
+/// NSIS 覆盖安装 / macOS 替换 .app 均不触碰安装态目录，更新重启后可完整恢复。
 fn session_path(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| AppError::Internal(format!("无法定位配置目录: {e}")))?;
+    let dir = crate::services::paths_service::app_data_dir(app)?;
     fs::create_dir_all(&dir)?;
     Ok(dir.join(FILE_NAME))
 }
@@ -89,12 +87,9 @@ fn save_snapshot_at(path: &Path, snapshot: &serde_json::Value) -> AppResult<()> 
 
 const READING_POS_FILE_NAME: &str = "reading-pos.json";
 
-/// 存档文件路径：`$APPCONFIG/reading-pos.json`（与 session.json 同目录）
+/// 存档文件路径：数据目录下的 `reading-pos.json`（与 session.json 同目录）
 fn reading_pos_path(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| AppError::Internal(format!("无法定位配置目录: {e}")))?;
+    let dir = crate::services::paths_service::app_data_dir(app)?;
     fs::create_dir_all(&dir)?;
     Ok(dir.join(READING_POS_FILE_NAME))
 }

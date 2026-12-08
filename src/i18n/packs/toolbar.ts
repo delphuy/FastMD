@@ -9,6 +9,8 @@ export default {
       downloadingPct: '正在下载更新 {n}%',
       downloaded: '更新已下载，点击重启以应用',
       downloadFailed: '更新下载失败，点击前往发布页',
+      // 便携模式（功能清单#26）：内联更新被拒（固定 UNSUPPORTED），引导去发布页
+      portableUpdateHint: '便携版不支持应用内更新，点击前往发布页',
       available: '发现新版本 v{v}，点击下载',
       upToDate: '已是最新 v{v}',
       checking: '正在检查更新…',
@@ -98,6 +100,8 @@ export default {
       downloadingPct: 'Downloading update {n}%',
       downloaded: 'Update downloaded, click to restart and apply',
       downloadFailed: 'Update download failed, click to open the release page',
+      // Portable mode (feature list #26): in-app update rejected (UNSUPPORTED)
+      portableUpdateHint: 'Portable build does not support in-app update, click to open the release page',
       available: 'New version v{v} available, click to download',
       upToDate: 'Up to date v{v}',
       checking: 'Checking for updates…',

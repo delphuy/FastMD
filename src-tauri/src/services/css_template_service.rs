@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::error::{AppError, AppResult};
 use crate::models::CssTemplateMeta;
@@ -133,10 +133,7 @@ fn delete_at(base: &Path, name: &str) -> AppResult<()> {
 // ---------- AppHandle 壳（命令层调用；存储同 history：应用内部数据目录，无需授权白名单） ----------
 
 fn css_templates_dir(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| AppError::Internal(format!("无法定位配置目录: {e}")))?
+    let dir = crate::services::paths_service::app_data_dir(app)?
         .join(CSS_TEMPLATES_DIR);
     Ok(dir)
 }

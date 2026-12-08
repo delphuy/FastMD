@@ -130,6 +130,7 @@ const {
   downloadUrl,
   downloadState,
   progress,
+  portableUnsupported,
   check,
   startDownload,
   applyUpdate,
@@ -154,6 +155,9 @@ const updateTip = computed(() => {
     return pct === null ? t('toolbar.downloading') : t('toolbar.downloadingPct', { n: pct });
   }
   if (downloadState.value === 'downloaded') return t('toolbar.downloaded');
+  // 便携模式（功能清单#26）：后端固定拒绝内联更新（UNSUPPORTED），
+  // 提示语与普通下载失败区分开，点击直接去发布页
+  if (portableUnsupported.value) return t('toolbar.portableUpdateHint');
   if (downloadState.value === 'error') return t('toolbar.downloadFailed');
   switch (updateState.value) {
     case 'available':
@@ -175,6 +179,12 @@ const updateTip = computed(() => {
  *    后端发布新版后点击即可检测到并直接进入下载，无需重启应用（2026-10-09）；
  *  - 重检后仍最新 → toast；仍失败 → 兜底跳发布页 */
 async function onUpdateClick() {
+  // 便携模式（功能清单#26）：内联更新已被后端拒绝（UNSUPPORTED），
+  // 点击不再反复触发注定失败的下载，直接引导去发布页
+  if (portableUnsupported.value) {
+    emit('update', releaseUrl.value);
+    return;
+  }
   if (updateState.value === 'available' && downloadUrl.value) {
     if (downloadState.value === 'downloading') return; // 下载中：忽略
     if (downloadState.value === 'downloaded') {

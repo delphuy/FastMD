@@ -70,10 +70,11 @@ pub async fn log_renderer_error(
     context: Option<String>,
     ts: Option<String>,
 ) -> AppResult<()> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| AppError::Io(format!("无法定位配置目录: {e}")))?
+    // 便携模式（功能清单#26）：日志随数据目录走（安装态 $APPCONFIG/logs，
+    // 便携态 EXE 同级 fastmd-data/logs）。此处保留 Io 变体：替换前该点就是
+    // AppError::Io（与其余调用点的 Internal 不同），IPC 错误码（IO_ERROR）不动。
+    let dir = crate::services::paths_service::app_data_dir(&app)
+        .map_err(|e| AppError::Io(e.to_string()))?
         .join("logs");
 
     tauri::async_runtime::spawn_blocking(move || -> AppResult<()> {

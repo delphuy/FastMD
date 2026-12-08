@@ -4,6 +4,7 @@ pub mod epub_service;
 pub mod css_template_service;
 pub mod image_service;
 pub mod office_text;
+pub mod paths_service;
 pub mod search_cache;
 pub mod search_service;
 pub mod settings_service;

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{DocVersionContent, DocVersionMeta};
@@ -174,10 +174,7 @@ fn prune_at(base: &Path, hash: &str, max: usize) -> AppResult<()> {
 // ---------- AppHandle 壳（命令层调用；存储策略同 session.json：应用内部数据目录，无需授权白名单） ----------
 
 fn history_dir(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| AppError::Internal(format!("无法定位配置目录: {e}")))?
+    let dir = crate::services::paths_service::app_data_dir(app)?
         .join(HISTORY_DIR);
     Ok(dir)
 }

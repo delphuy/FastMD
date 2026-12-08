@@ -535,7 +535,7 @@ pub async fn reveal_in_explorer(path: String, state: State<'_, AppState>) -> App
 /// /select 仅接受反斜杠路径，统一归一；注意 explorer 正常打开也常返回非零退出码，
 /// 因此只 spawn 不检查 exit status。
 #[cfg(target_os = "windows")]
-fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
+pub(crate) fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -553,7 +553,7 @@ fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
+pub(crate) fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
     std::process::Command::new("open")
         .args(["-R"])
         .arg(p)
@@ -563,7 +563,7 @@ fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
+pub(crate) fn reveal_in_fm(p: &std::path::Path) -> AppResult<()> {
     let dir = p.parent().unwrap_or(p);
     std::process::Command::new("xdg-open")
         .arg(dir)

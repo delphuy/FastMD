@@ -174,12 +174,30 @@ pub async fn check_update() -> AppResult<UpdateInfo> {
     })
 }
 
+/// 便携模式守门（功能清单#26）：便携版的程序与数据都在 EXE 同级目录，
+/// 应用内更新却会把 NSIS 安装包静默装进固定安装位（%LOCALAPPDATA% 下），
+/// 便携目录里的 EXE 原样不动——用户看到「更新成功」，实际跑的还是旧版，
+/// 还额外多出一份安装版。故便携态拒绝执行，返回固定错误码 UNSUPPORTED，
+/// 前端按错误码引导用户去发布页下载便携包。
+fn ensure_not_portable() -> AppResult<()> {
+    if let Some(exe_dir) = crate::services::paths_service::exe_dir() {
+        if crate::services::paths_service::resolve_data_dir(&exe_dir).is_some() {
+            return Err(AppError::Unsupported(
+                "便携模式下不支持应用内更新，请前往发布页下载便携包".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// 后台下载安装包到系统临时目录，并通过 `update-progress` 事件实时回报进度。
 ///
 /// 返回下载完成的本地路径。前端拿到路径后再调用 `apply_update` 完成静默安装与重启。
 /// 下载体量约数 MB，整体放入内存后一次性落盘，逻辑简单且避免引入异步文件写依赖。
 #[tauri::command]
 pub async fn download_update(download_url: String, app: tauri::AppHandle) -> AppResult<String> {
+    // 便携模式守门先行（功能清单#26）：连下载都不必发起
+    ensure_not_portable()?;
     // 供应链前置校验：仅放行 https 的 GitHub 官方域名（P0-1/P1-4）。
     // 必须在发起请求前完成，避免把用户流量带向任意主机。
     validate_download_url(&download_url)?;
@@ -228,6 +246,8 @@ pub async fn download_update(download_url: String, app: tauri::AppHandle) -> App
 /// 两个平台共用同一契约：先脱钩执行「安装 → 重启」脚本，再退出当前进程。
 #[tauri::command]
 pub fn apply_update(installer_path: String) -> AppResult<()> {
+    // 便携模式守门先行（功能清单#26）：安装位不在便携目录，静默安装等于暗度陈仓
+    ensure_not_portable()?;
     // ADR-01：前端不可借 IPC 触达任意路径。installer_path 必须恰好等于本次
     // download_update 写出的固定临时路径，否则拒绝执行——否则"前端可控路径
     // → 直接执行任意本地 exe"即成立（P0-1）。
