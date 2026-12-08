@@ -45,6 +45,9 @@ const props = defineProps<{
   language: string;
   /** 内容版式（编辑/阅读两态生效，同 md 内核 readLayout 口径）：窄 / 中 / 宽 / 自适应铺满 */
   readLayout?: ReadLayout;
+  /** 每行字数（功能清单#23 排版自定义）：0 = 跟随 readLayout 档位；>0（常用 35~60）按当前字号
+   *  覆写正文列宽。根节点挂 chars-ovr 类才消费（见 scoped 样式 chars-ovr 覆写规则） */
+  charsPerLine?: number;
   /** 显示功能栏（同 md 内核 showToolbar；关闭时整行隐藏，F11 全屏仍可用） */
   showToolbar?: boolean;
 }>();
@@ -768,7 +771,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="wang-engine-root"
-    :class="[`mode-${props.mode}`, { dark: props.theme === 'dark', 'page-full': isPageFull }, `layout--${props.readLayout ?? 'medium'}`]"
+    :class="[`mode-${props.mode}`, { dark: props.theme === 'dark', 'page-full': isPageFull, 'chars-ovr': (props.charsPerLine ?? 0) > 0 }, `layout--${props.readLayout ?? 'medium'}`]"
     @keydown.capture="onKeydown"
     @pointerdown.capture="markUserTouched"
     @beforeinput.capture="markUserTouched"
@@ -935,6 +938,17 @@ onBeforeUnmount(() => {
 .wang-engine-root.layout--full {
   --mk-content-w: 100%;
 }
+/* ---- 每行字数覆写（功能清单#23 排版自定义）----
+   根节点挂 chars-ovr（模板绑定：charsPerLine > 0 时）；此处 (0,3,0) 压过上面四档的 (0,2,0)。
+   用 字数×字号 而不用 em：未注册自定义属性里的 1em 会在消费元素上解析（App 界面字体），
+   语义漂移；--mk-font-size 全局同源（settingsStore 注入 :root），精确 N 个字宽。
+   --mk-content-w 是纯正文列宽，消费方（[data-slate-editor] 等）自行加内边距，这里不补 */
+.wang-engine-root.chars-ovr.layout--narrow,
+.wang-engine-root.chars-ovr.layout--medium,
+.wang-engine-root.chars-ovr.layout--wide,
+.wang-engine-root.chars-ovr.layout--full {
+  --mk-content-w: calc(var(--mk-chars-per-line, 0) * var(--mk-font-size, 14px));
+}
 /* 阅读态去表格容器的编辑器虚线框（编辑辅助视觉，阅读不需要） */
 .mode-read :deep(.w-e-text-container [data-slate-editor] .table-container) {
   border: none;
@@ -1037,14 +1051,15 @@ onBeforeUnmount(() => {
   margin-top: 32px;
 }
 
-/* 正文字号跟随全局设置（settingsStore 注入 --mk-font-size） */
+/* 正文字号/行距跟随全局设置（settingsStore 注入 --mk-font-size / --mk-line-height，
+   兜底 = .mh 出厂值；离线导出快照等无变量场景按出厂渲染） */
 .wang-engine-root :deep(.w-e-text-container) {
   background: var(--mk-bg);
   color: var(--mk-fg);
 }
 .wang-engine-root :deep(.w-e-text-container [data-slate-editor]) {
   font-size: var(--mk-font-size, 13px);
-  line-height: 1.7;
+  line-height: var(--mk-line-height, 1.7);
   padding-block: 12px;
   /* 正文列限宽：左右 padding = (容器宽 - 版式宽)/2，窄窗回落 20px（同 md 编辑态） */
   padding-inline: max(calc((100% - var(--mk-content-w, 940px)) / 2), 20px);
@@ -1141,7 +1156,9 @@ onBeforeUnmount(() => {
 .wang-export-body {
   font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
   font-size: var(--mk-font-size, 13px);
-  line-height: 1.7;
+  /* 行距跟随全局设置（--mk-line-height 由 settingsStore 写 :root，Teleport 宿主经继承拿到；
+     兜底 1.7 = 出厂行距，离线快照等无变量场景按出厂渲染） */
+  line-height: var(--mk-line-height, 1.7);
   color: #24292f;
   background: #fff;
   padding: 24px 32px;

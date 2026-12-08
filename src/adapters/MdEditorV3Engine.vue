@@ -74,6 +74,12 @@ const props = defineProps<{
   previewTheme: string;
   /** 内容版式（编辑/分栏/阅读通用）：窄 / 中 / 宽 / 自适应铺满 */
   readLayout?: ReadLayout;
+  /** 正文行距倍数（设置-外观，功能清单#23）：缺省按出厂 1.75。编辑区行高从导出预览
+   *  宿主量测（跟随预览主题），该值变化要走同一条重测链（watch 与 previewTheme 同组） */
+  lineHeight?: number;
+  /** 每行字数（设置-外观，功能清单#23）：0 = 跟随内容版式档位；>0 时挂 chars-ovr 类，
+   *  按「字数 × 字号」覆写 --mk-content-w（分栏态不挂——正文宽由两栏平分决定） */
+  charsPerLine?: number;
   /** 当前文档路径（null = 未保存新建），用于图片落盘与相对路径解析 */
   docPath: string | null;
   editorId: string;
@@ -174,9 +180,10 @@ function measureEditLineHeight(): void {
   }
 }
 watch(
-  () => props.previewTheme,
+  [() => props.previewTheme, () => props.lineHeight],
   () => {
-    // 主题切换：等导出宿主根节点主题类更新后再量（渲染同步，一个 tick 足够）
+    // 主题切换：等导出宿主根节点主题类更新后再量（渲染同步，一个 tick 足够）；
+    // 行距（功能清单#23）同理——预览 p 的行高变了，编辑区量测链要重跑才能跟上
     void nextTick(() => requestAnimationFrame(measureEditLineHeight));
   },
 );
@@ -2355,7 +2362,7 @@ onBeforeUnmount(() => {
   <div
     ref="rootRef"
     class="engine-root"
-    :class="[mode !== 'split' ? `layout--${readLayout ?? 'medium'}` : '', { 'no-toolbar': showToolbar === false, 'show-linenum': showLineNumbers === true, 'page-full': readPageFull }]"
+    :class="[mode !== 'split' ? `layout--${readLayout ?? 'medium'}` : '', { 'no-toolbar': showToolbar === false, 'show-linenum': showLineNumbers === true, 'page-full': readPageFull, 'chars-ovr': mode !== 'split' && (charsPerLine ?? 0) > 0 }]"
     :style="{ '--mk-editor-lh': editLineHeight, '--mk-ln-pad': colPad }"
     @pointermove="onReadFocusPointer"
     @scroll.capture="onReadFocusScroll"
@@ -2515,6 +2522,17 @@ onBeforeUnmount(() => {
    浮标让位仍走 padding-inline-end 的 max()，不会被这一档吃掉 */
 .layout--full { --mk-content-w: 100%; }
 
+/* 每行字数覆写（设置-外观，功能清单#23）：chars-ovr 挂 engine-root 时版心宽改为
+   「字数 × 全局字号」。不用 1em：em 在未注册的自定义属性里按消费元素解析（.read-column
+   是界面字体），用 --mk-font-size token 才是精确的 N 字宽。特异性 (0,3,0) 压过上面
+   .layout--* 的 (0,1,0)；0 时类不挂、版式档位照常生效；分栏态两类都不在，不受影响 */
+.engine-root.chars-ovr.layout--narrow,
+.engine-root.chars-ovr.layout--medium,
+.engine-root.chars-ovr.layout--wide,
+.engine-root.chars-ovr.layout--full {
+  --mk-content-w: calc(var(--mk-chars-per-line, 0) * var(--mk-font-size, 14px));
+}
+
 /* 编辑态：CodeMirror 6 正文列限宽——用对称 padding 产生两侧留白（比 margin auto 在 flex 布局下更可靠） */
 .engine-root :deep(.cm-content) {
   max-width: none;
@@ -2561,8 +2579,9 @@ onBeforeUnmount(() => {
 /* ---- 全局字号：覆盖 md-editor 内部写死的字号，跟随 --mk-font-size ---- */
 .engine-root :deep(.cm-editor) {
   font-size: var(--mk-font-size);
-  /* 行距兜底：实际生效值在下方 .cm-scroller 覆盖（跟随阅读主题的 --mk-editor-lh） */
-  line-height: 1.75;
+  /* 行距兜底（功能清单#23）：跟随用户行距设置，缺省出厂 1.75；
+     实际生效值在下方 .cm-scroller 覆盖（跟随阅读主题量测链的 --mk-editor-lh） */
+  line-height: var(--mk-line-height, 1.75);
 }
 /* 关键：内核在 `.md-editor .ͼ1 .cm-scroller` 上写死 line-height: 20px（特异性 0,3,0），
    .cm-scroller 有自己的声明，上面 .cm-editor 的 1.75 继承不过去——编辑态行距实际被
@@ -2711,6 +2730,17 @@ onBeforeUnmount(() => {
   visibility: hidden;
   z-index: -1;
   pointer-events: none;
+}
+/* ---- 行距自定义（功能清单#23）：必须放非 scoped 全局块 ----
+   Teleport 到 body 的导出/打印宿主在 .engine-root 子树外，scoped 规则够不着；
+   md-editor 各预览主题在 div.<theme>-theme 容器/p/li 上自带行高（特异性至多 0,1,2），
+   这里 (0,2,1) 一条压过全部主题（含 win-theme 的 0,1,2）。只动正文 p/li——
+   标题、代码块、表格等自带节奏的块不被波及；mk-cute/cyanosis 靠容器继承的主题，
+   直接声明也天然压过继承值。--mk-line-height 由 settingsStore.applyTheme 写在 :root，
+   兜底 1.75 = 出厂行距（离线快照等无变量场景按出厂渲染） */
+.md-editor .md-editor-preview p,
+.md-editor .md-editor-preview li {
+  line-height: var(--mk-line-height, 1.75);
 }
 @media print {
   body {

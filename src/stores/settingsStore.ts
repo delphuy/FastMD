@@ -83,7 +83,8 @@ export const useSettingsStore = defineStore('settings', {
         'themeMode' in patch ||
         'themePaletteLight' in patch ||
         'themePaletteDark' in patch;
-      if (themePatch || 'fontSize' in patch || 'fontFamily' in patch) this.applyTheme();
+      if (themePatch || 'fontSize' in patch || 'fontFamily' in patch || 'lineHeight' in patch || 'charsPerLine' in patch)
+        this.applyTheme();
       persist(this.settings);
     },
     /** 监听系统亮暗：仅在 system 模式下属「真变更」，需要重刷 <html> */
@@ -112,6 +113,10 @@ export const useSettingsStore = defineStore('settings', {
       root.dataset.theme = this.themeMode;
       root.dataset.palette = this.palette;
       root.style.setProperty('--mk-font-size', `${this.settings.fontSize}px`);
+      /* 排版自定义（功能清单#23）：行距直写全局变量（编辑/预览/导出宿主统一消费）；
+         每行字数恒写数值——0 也写「0」，消费端由 chars-ovr 类门控（0 时类不挂、版式档位生效） */
+      root.style.setProperty('--mk-line-height', String(this.settings.lineHeight));
+      root.style.setProperty('--mk-chars-per-line', String(this.settings.charsPerLine));
       /* 全局字体：--mk-font-family 给界面与预览；--mk-text-font-family 只在用户真正选了
          字体时写入，编辑区/win 预览这些自带字体栈的地方用它做「有则覆盖、无则保持原样」
          —— 默认值因此仍是各区域升级前的字体，不会因为加了这项设置就整片换脸 */

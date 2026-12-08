@@ -163,6 +163,18 @@ fn default_read_layout() -> String {
     "medium".into()
 }
 
+/// 正文行距倍数（功能清单#23 排版自定义）：出厂 1.75，滑块 1.0~3.0 一档 0.05；
+/// 越界由 settings_service::save 夹回。作用于 md 编辑/预览与 .mh 正文，代码块不跟随
+fn default_line_height() -> f64 {
+    1.75
+}
+
+/// 每行字数（功能清单#23 排版自定义）：0 = 跟随内容版式档位（出厂默认）；
+/// >0（常用 35~60）按「字数 × 字号」覆写正文列宽。越界由 settings_service::save 夹回 0~120
+fn default_chars_per_line() -> u32 {
+    0
+}
+
 fn default_mode_bar_position() -> String {
     "center".into()
 }
@@ -356,6 +368,14 @@ pub struct AppSettings {
     /// 内容版式（编辑/分栏/阅读通用）："narrow" | "medium" | "wide"（默认 medium）
     #[serde(default = "default_read_layout")]
     pub read_layout: String,
+    /// 正文行距倍数（功能清单#23）：出厂 1.75；前端滑块 1.0~3.0 一档 0.05，
+    /// 越界由 settings_service::save 夹回。md 编辑区经量测链跟随预览主题，代码块不受影响
+    #[serde(default = "default_line_height")]
+    pub line_height: f64,
+    /// 每行字数（功能清单#23）：0 = 跟随内容版式档位（出厂）；>0 时前端挂 chars-ovr 类，
+    /// 按「字数 × 字号」覆写 --mk-content-w；点版式任一档会清零回跟随
+    #[serde(default = "default_chars_per_line")]
+    pub chars_per_line: u32,
     /// 顶栏模式切换三按钮组位置："center"（默认）| "left"
     #[serde(default = "default_mode_bar_position")]
     pub mode_bar_position: String,
@@ -492,6 +512,8 @@ impl Default for AppSettings {
             language: "zh-CN".into(),
             preview_theme: "default".into(),
             read_layout: default_read_layout(),
+            line_height: default_line_height(),
+            chars_per_line: default_chars_per_line(),
             mode_bar_position: default_mode_bar_position(),
             scroll_sync: true,
             word_wrap: true,

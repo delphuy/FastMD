@@ -177,6 +177,12 @@ export interface AppSettings {
   previewTheme: string;
   /** 内容版式（编辑/分栏/阅读通用）：窄 760 / 中 1020（默认）/ 宽 1320 / 自适应铺满 */
   readLayout: ReadLayout;
+  /** 正文行距倍数（功能清单#23）：出厂 1.75，滑块 1.0~3.0 一档 0.05（后端 save 夹紧）。
+   *  编辑区与预览同步生效；标题、代码块、表格的节奏不跟随 */
+  lineHeight: number;
+  /** 每行字数（功能清单#23）：0 = 跟随内容版式档位（出厂默认）；>0（常用 35~60，
+   *  上限 120）按「字数 × 字号」覆写正文列宽——点版式任一档会自动清零回跟随 */
+  charsPerLine: number;
   /** 顶栏「编辑 / 分栏 / 阅读」三按钮组位置：center 顶栏水平居中（默认）/ left 跟随左侧功能区 */
   modeBarPosition: 'center' | 'left';
   scrollSync: boolean;
@@ -307,6 +313,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   language: 'zh-CN',
   previewTheme: 'default',
   readLayout: 'medium',
+  lineHeight: 1.75,
+  charsPerLine: 0,
   modeBarPosition: 'center',
   scrollSync: true,
   wordWrap: true,

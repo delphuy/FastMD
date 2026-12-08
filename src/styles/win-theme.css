@@ -109,7 +109,7 @@
     'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC',
     sans-serif
   );
-  line-height: 1.75;
+  line-height: var(--mk-line-height, 1.75);
   color: var(--md-theme-color);
   word-break: break-word;
 }
@@ -228,15 +228,18 @@ div.win-theme h6 {
   color: var(--md-theme-heading-6-color);
 }
 
-/* 段落与列表：宽松行距 */
+/* 段落与列表：宽松行距——跟随设置-行距（--mk-line-height，settingsStore 写 :root；
+   兜底 1.8 = win 主题出厂宽松值，离线快照等无变量场景按出厂渲染）。
+   注意：md 内核预览里 win 主题正文 p/li 的行高最终由 MdEditorV3Engine 非 scoped
+   全局规则 (0,2,1) 接管为本变量，这里两条是 win-theme.css 自身独立消费场景 */
 div.win-theme p {
-  line-height: 1.8;
+  line-height: var(--mk-line-height, 1.8);
   margin: 0.9em 0;
 }
 
 div.win-theme ul li,
 div.win-theme ol li {
-  line-height: 1.8;
+  line-height: var(--mk-line-height, 1.8);
   margin: 0.35em 0;
 }
 

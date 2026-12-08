@@ -18,6 +18,8 @@ const SRC = join(ROOT, 'src');
 /** 由脚本在运行时注入的行内几何变量，CSS 里天然没有定义 */
 const INJECTED = new Set([
   '--mk-font-size', // settingsStore.applyTheme
+  '--mk-line-height', // settingsStore.applyTheme（排版自定义，功能清单#23）
+  '--mk-chars-per-line', // settingsStore.applyTheme（排版自定义，功能清单#23）
   '--mk-ln-pad', // MdEditorV3Engine :style 量出来的留白
   '--mk-ln-gut',
   '--mk-ln-x',

@@ -171,6 +171,28 @@ function patch(p: Partial<AppSettings>) {
   void settings.update(p);
 }
 
+/* ---- 排版自定义（功能清单#23）：行距 + 每行字数 ----
+   行距 1.0~3.0 步进 0.05（默认 1.75）；每行字数 0=跟随内容版式档位，
+   1~120 按当前字号覆写正文列宽（常用 35~60）。上下限与 Rust 端
+   settings_service.save() 的 clamp（1.0..=3.0 / 0..=120）保持一致 */
+const LINE_HEIGHT_MIN = 1;
+const LINE_HEIGHT_MAX = 3;
+const CHARS_PER_LINE_MIN = 0;
+const CHARS_PER_LINE_MAX = 120;
+
+function onLineHeightChange(e: Event) {
+  patch({ lineHeight: Number((e.target as HTMLInputElement).value) });
+}
+
+function onCharsPerLineChange(e: Event) {
+  const raw = (e.target as HTMLInputElement).value.trim();
+  if (raw === '' || Number.isNaN(Number(raw))) {
+    patch({ charsPerLine: 0 }); // 清空/非数字 = 清零，回跟随版式档位
+    return;
+  }
+  patch({ charsPerLine: Math.min(CHARS_PER_LINE_MAX, Math.max(CHARS_PER_LINE_MIN, Math.round(Number(raw)))) });
+}
+
 /**
  * 配色可选项：只列当前解析模式（明/暗）下的四套。
  * 明暗各存一个字段（themePaletteLight / themePaletteDark），所以「跟随系统」时
@@ -290,7 +312,7 @@ const active = ref<SectionId>(props.section ?? 'appearance');
 type HintKey =
   | 'switch' | 'dialog' | 'shortcuts' | 'back-top'
   | 'engine' | 'auto-save' | 'version-history' | 'reading-pos' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'typewriter' | 'line-numbers' | 'smart-paste' | 'img-quality'
-  | 'font-family' | 'font-size' | 'export-font' | 'export-image'
+  | 'font-family' | 'font-size' | 'line-height' | 'chars-per-line' | 'export-font' | 'export-image'
   | 'theme-palette' | 'preview-theme' | 'read-layout' | 'outline' | 'welcome'
   | 'file-tree-meta' | 'tree-width' | 'pet'
   | 'word-engine' | 'word-import';
@@ -423,7 +445,7 @@ onBeforeUnmount(onDragEnd);
                 :model-value="settings.settings.readLayout"
                 :options="tr(READ_LAYOUTS)"
                 :aria-label="t('settings.layout')"
-                @update:model-value="patch({ readLayout: $event as AppSettings['readLayout'] })"
+                @update:model-value="patch({ readLayout: $event as AppSettings['readLayout'], charsPerLine: 0 })"
               />
             </div>
             <div v-if="openHint === 'read-layout'" id="hint-read-layout" class="sec-note">{{ t('settings.readLayoutHint') }}</div>
@@ -450,6 +472,33 @@ onBeforeUnmount(onDragEnd);
               />
             </div>
             <div v-if="openHint === 'font-size'" id="hint-font-size" class="sec-note">{{ t('settings.fontSizeHint') }}</div>
+            <!-- 行距（排版自定义#23）：滑条 1.0~3.0 步进 0.05；标签带当前值（保留两位小数对齐步进） -->
+            <div class="row">
+              <span class="row-label">
+                {{ t('settings.lineHeight', { n: settings.settings.lineHeight.toFixed(2) }) }}
+                <SettingsHintIcon target="line-height" :open="openHint === 'line-height'" @toggle="toggleHint('line-height')" />
+              </span>
+              <input
+                type="range" :min="LINE_HEIGHT_MIN" :max="LINE_HEIGHT_MAX" step="0.05"
+                :value="settings.settings.lineHeight"
+                @change="onLineHeightChange"
+              />
+            </div>
+            <div v-if="openHint === 'line-height'" id="hint-line-height" class="sec-note">{{ t('settings.lineHeightHint') }}</div>
+            <!-- 每行字数（排版自定义#23）：0/空 = 跟随版式档位（占位符明示），>0 按字号覆写正文列宽 -->
+            <div class="row">
+              <span class="row-label">
+                {{ t('settings.charsPerLine', { n: settings.settings.charsPerLine > 0 ? settings.settings.charsPerLine : t('settings.charsPerLineFollow') }) }}
+                <SettingsHintIcon target="chars-per-line" :open="openHint === 'chars-per-line'" @toggle="toggleHint('chars-per-line')" />
+              </span>
+              <input
+                type="number" :min="CHARS_PER_LINE_MIN" :max="CHARS_PER_LINE_MAX" step="1"
+                :value="settings.settings.charsPerLine || ''"
+                :placeholder="t('settings.charsPerLineFollow')"
+                @change="onCharsPerLineChange"
+              />
+            </div>
+            <div v-if="openHint === 'chars-per-line'" id="hint-chars-per-line" class="sec-note">{{ t('settings.charsPerLineHint') }}</div>
             <div class="row">
               <span class="row-label">
                 {{ t('settings.outlineStyle') }}

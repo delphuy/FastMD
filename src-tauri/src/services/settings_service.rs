@@ -54,6 +54,19 @@ fn sanitize_favorite_files(items: Vec<FavoriteItem>) -> Vec<FavoriteItem> {
     items.into_iter().filter(|f| !f.path.trim().is_empty()).collect()
 }
 
+/// 行距夹进滑块同区间（1.0~3.0，功能清单#23）：手改 settings.json 写 0 或 9
+/// 会把正文挤成一条线或散成一页。收成纯函数的原因同上——save 依赖 AppHandle
+/// 单测无法构造，夹紧口径要能脱离 App 直接验证
+fn clamp_line_height(v: f64) -> f64 {
+    v.clamp(1.0, 3.0)
+}
+
+/// 每行字数夹进输入框同区间（0~120，功能清单#23）：0 = 跟随版式档位（合法值），
+/// 越界值会把正文列压成几个字宽或拉到比窗口还宽
+fn clamp_chars_per_line(v: u32) -> u32 {
+    v.clamp(0, 120)
+}
+
 pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     let path = config_path(app)?;
     // 非法值兜底（与 TS DEFAULT_SETTINGS 语义一致）：editor_engine 只认 markdown/wangeditor；
@@ -91,6 +104,10 @@ pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     settings.version_history_max_per_doc = settings.version_history_max_per_doc.clamp(5, 200);
     // 图片压缩质量夹进 1~100（功能组5-20）：手改配置写 0 会让 Canvas toBlob 产出 0 质量废图
     settings.image_compress_quality = settings.image_compress_quality.clamp(1, 100);
+    // 排版自定义（功能清单#23）：行距夹进滑块同区间（1.0~3.0）、每行字数夹进 0~120
+    // （0 = 跟随版式档位）。夹紧口径收在纯函数里，单测直接覆盖（save 依赖 AppHandle）
+    settings.line_height = clamp_line_height(settings.line_height);
+    settings.chars_per_line = clamp_chars_per_line(settings.chars_per_line);
     let json = serde_json::to_vec_pretty(&settings)
         .map_err(|e| AppError::Internal(format!("设置序列化失败: {e}")))?;
     crate::services::fs_service::write_atomic(&path, &json)?;
@@ -320,5 +337,40 @@ mod tests {
         assert!(json.contains("\"favoriteFiles\""));
         assert!(json.contains("\"addedAtMs\":5"));
         assert!(json.contains("\"alias\":\"速记\""));
+    }
+
+    /// 排版自定义（功能清单#23）：旧 settings.json 没有这两个键时必须落出厂默认
+    /// （行距 1.75 / 每行字数 0 = 跟随版式档位），升级零行为变化
+    #[test]
+    fn missing_typography_keys_fall_back_to_default() {
+        let legacy: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(legacy.line_height, 1.75, "旧配置缺键时行距必须是出厂 1.75");
+        assert_eq!(legacy.chars_per_line, 0, "旧配置缺键时每行字数必须是 0（跟随版式）");
+        assert_eq!(AppSettings::default().line_height, 1.75);
+        assert_eq!(AppSettings::default().chars_per_line, 0);
+    }
+
+    /// lineHeight / charsPerLine camelCase 往返：前端写 1.9 / 40 存读不变形（键名随 rename_all）
+    #[test]
+    fn typography_roundtrips_camel_case() {
+        let s: AppSettings =
+            serde_json::from_str(r#"{"lineHeight":1.9,"charsPerLine":40}"#).unwrap();
+        assert_eq!(s.line_height, 1.9);
+        assert_eq!(s.chars_per_line, 40);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"lineHeight\":1.9"));
+        assert!(json.contains("\"charsPerLine\":40"));
+    }
+
+    /// 行距/每行字数越界夹紧（功能清单#23）：手改 settings.json 写歪由 save() 落回
+    /// 滑块/输入框区间。夹紧在纯函数里验（save 依赖 AppHandle 无法单测，同 sanitize 口径）
+    #[test]
+    fn typography_values_clamped_to_range() {
+        assert_eq!(clamp_line_height(0.5), 1.0, "低于下限夹回 1.0");
+        assert_eq!(clamp_line_height(3.5), 3.0, "高于上限夹回 3.0");
+        assert_eq!(clamp_line_height(1.9), 1.9, "区间内原样保留");
+        assert_eq!(clamp_chars_per_line(200), 120, "超过 120 夹回 120");
+        assert_eq!(clamp_chars_per_line(40), 40, "区间内原样保留");
+        assert_eq!(clamp_chars_per_line(0), 0, "0 合法（跟随版式档位）");
     }
 }

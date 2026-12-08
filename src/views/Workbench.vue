@@ -2833,10 +2833,11 @@ function onCtxMode(mode: EditorMode): void {
   setMode(mode);
 }
 
-/** 右键「版式」：写设置的 readLayout，与设置面板「内容版式」同一字段；只改 CSS 变量，不重建编辑器 */
+/** 右键「版式」：写设置的 readLayout，与设置面板「内容版式」同一字段；只改 CSS 变量，不重建编辑器。
+ *  顺手清零「每行字数」：档位与按字数覆写互斥，点档位即回跟随（同设置面板选档行为） */
 function onCtxLayout(layout: ReadLayout): void {
   editorCtx.value = null;
-  void settings.update({ readLayout: layout });
+  void settings.update({ readLayout: layout, charsPerLine: 0 });
 }
 
 /** 右键「预览主题」：md 预览窗格专用，与设置面板「预览主题」同一字段，写进设置跨重启保持。
@@ -3580,6 +3581,8 @@ watch(() => editor.mode, (m) => {
                   :theme="settings.themeMode"
                   :preview-theme="settings.settings.previewTheme"
                   :read-layout="settings.settings.readLayout"
+                  :line-height="settings.settings.lineHeight"
+                  :chars-per-line="settings.settings.charsPerLine"
                   :show-toolbar="settings.settings.showToolbar"
                   :focus-mode="settings.settings.focusMode"
                   :focus-scope="settings.settings.focusScope"
@@ -3618,6 +3621,7 @@ watch(() => editor.mode, (m) => {
                   :doc-path="activeDocPath"
                   :language="settings.settings.language"
                   :read-layout="settings.settings.readLayout"
+                  :chars-per-line="settings.settings.charsPerLine"
                   :show-toolbar="settings.settings.showToolbar"
                   @update:model-value="onMhContentChange"
                   @save="onMhSave"
