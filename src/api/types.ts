@@ -385,3 +385,12 @@ export interface EpubImage {
   mediaType: string;
   dataBase64: string;
 }
+
+/** CSS 模板元数据（功能组4-18 批量导出）：与 models.rs 的 CssTemplateMeta 镜像
+ *  （serde camelCase）。name = 模板名（文件名去 .css 扩展），css = 模板全文 */
+export interface CssTemplateMeta {
+  /** 模板名（同名为同一条模板，保存即覆盖） */
+  name: string;
+  /** 模板 CSS 全文（导出时追加在收集样式之后） */
+  css: string;
+}

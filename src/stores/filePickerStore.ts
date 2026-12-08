@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
-export type FilePickerMode = 'file' | 'save';
+/** open（选目录）/ file（选单文件）/ save（另存）/ multi（多选文件，功能组4-18 批量导出） */
+export type FilePickerMode = 'open' | 'file' | 'save' | 'multi';
 
 export interface FilePickerRequest {
   mode: FilePickerMode;
@@ -12,7 +13,7 @@ export interface FilePickerRequest {
   defaultName?: string;
   /** 保存模式缺扩展名时补上的扩展名（不含点） */
   ext?: string;
-  /** 文件模式只列出这些扩展名（不含点）；为空则全部列出 */
+  /** file / multi 模式只列出这些扩展名（不含点）；为空则全部列出 */
   exts?: string[];
 }
 
@@ -22,14 +23,27 @@ export const useFilePickerStore = defineStore('filePicker', () => {
   const visible = ref(false);
   const request = ref<FilePickerRequest>({ mode: 'file', title: '' });
   let resolve: ((path: string | null) => void) | null = null;
+  let resolveMulti: ((paths: string[] | null) => void) | null = null;
 
   function open(req: FilePickerRequest): Promise<string | null> {
     // 新请求顶掉旧请求（正常流程不会并发；兜底避免旧 Promise 永久挂起）
     resolve?.(null);
+    resolveMulti?.(null);
     request.value = req;
     visible.value = true;
     return new Promise((r) => {
       resolve = r;
+    });
+  }
+
+  /** 多选文件（功能组4-18 批量导出源文件选择）：选中路径列表，取消为 null */
+  function openMulti(req: Omit<FilePickerRequest, 'mode'>): Promise<string[] | null> {
+    resolve?.(null);
+    resolveMulti?.(null);
+    request.value = { ...req, mode: 'multi' };
+    visible.value = true;
+    return new Promise((r) => {
+      resolveMulti = r;
     });
   }
 
@@ -40,5 +54,12 @@ export const useFilePickerStore = defineStore('filePicker', () => {
     r?.(path);
   }
 
-  return { visible, request, open, close };
+  function closeMulti(paths: string[] | null) {
+    visible.value = false;
+    const r = resolveMulti;
+    resolveMulti = null;
+    r?.(paths);
+  }
+
+  return { visible, request, open, openMulti, close, closeMulti };
 });

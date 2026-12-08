@@ -67,6 +67,8 @@ export default {
       exportWord: '导出 Word',
       exportSingleMd: '导出单文件 Markdown',
       exportEpub: '导出 EPUB 电子书',
+      // 功能组4-18：CSS 模板批量导出入口（文件菜单导出组，exportEpub 之后）
+      batchExport: 'CSS 模板批量导出',
       exportPdf: '导出 PDF',
       exportLongImage: '导出长图',
       wordToMd: 'Word 转 MD',
@@ -153,6 +155,7 @@ export default {
       exportWord: 'Export Word',
       exportSingleMd: 'Export as Single-file Markdown',
       exportEpub: 'Export EPUB eBook',
+      batchExport: 'Batch Export with CSS Templates',
       exportPdf: 'Export PDF',
       exportLongImage: 'Export long image',
       wordToMd: 'Word to MD',

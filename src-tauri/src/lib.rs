@@ -228,6 +228,11 @@ pub fn run() -> tauri::Result<()> {
             commands::export_cmd::export_png,
             commands::export_cmd::export_long_image,
             commands::export_cmd::export_epub,
+            // CSS 模板管理 + Edge 探测（功能组4-18 CSS 模板批量导出）
+            commands::export_cmd::probe_edge,
+            commands::export_cmd::list_css_templates,
+            commands::export_cmd::save_css_template,
+            commands::export_cmd::delete_css_template,
             // 更新检测
             commands::update_cmd::check_update,
             commands::update_cmd::download_update,

@@ -244,6 +244,80 @@ export async function renderMermaidSvg(source: string): Promise<string | null> {
   }
 }
 
+// ---- 无头 Markdown 渲染（功能组4-18 批量导出）----
+// 项目刻意不直接依赖 markdown-it（零新增依赖红线，md-editor-v3 也不导出其构造器），
+// 无法在编辑器外另建实例；改在 markdownItConfig 回调里把内核实例捕获下来复用——
+// 全部 md 实例走同一套配置（回调内 set/use 幂等），取任一实例等价。
+/** 内核 markdown-it 实例的最小鸭子接口（不引 md-it 类型，同 wikiLink.ts 口径） */
+interface KernelMd {
+  render: (src: string, env?: Record<string, unknown>) => string;
+}
+let kernelMd: KernelMd | null = null;
+
+/** 无头渲染是否就绪：本会话至少建过一个 md 编辑器实例（内核回调跑过）才为 true */
+export function hasKernelMdInstance(): boolean {
+  return kernelMd !== null;
+}
+
+/**
+ * 与内核 MdEditorV3Engine.replaceExportMermaid 同口径的 mermaid 源节点替换：
+ * 内核对 mermaid 源文本有模块级 LRU 缓存，命中时挂载态不做节点替换——无头渲染的
+ * HTML 里 mermaid 图表必是源码节点，必须在此自行离线渲染。失败保留源码（D9 降级）。
+ */
+async function replaceMermaidBlocks(html: string): Promise<string> {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  const nodes = Array.from(doc.body.querySelectorAll<HTMLElement>('[class*="mermaid"]')).filter(
+    (el) => !/mermaid-(action|copy|zoom)/.test(String(el.className)),
+  );
+  if (!nodes.length) return html;
+  let replaced = false;
+  for (const el of nodes) {
+    const source = el.getAttribute('data-content') ?? el.textContent ?? '';
+    if (!source.trim()) continue;
+    const svg = await renderMermaidSvg(source);
+    if (svg) {
+      const p = doc.createElement('p');
+      p.className = 'mermaid';
+      p.setAttribute('data-processed', 'true');
+      p.innerHTML = svg;
+      el.replaceWith(p);
+      replaced = true;
+    }
+  }
+  return replaced ? doc.body.innerHTML : html;
+}
+
+/**
+ * ★ 无头 Markdown 渲染（功能组4-18 批量导出）：不挂任何编辑器 DOM，借用内核
+ * markdown-it 实例离屏出 HTML。管线与预览严格一致：KaTeX/hljs 在渲染期由内核
+ * 插件直接产出（katex.renderToString 已全局打补丁）；mermaid 由本函数离线替换。
+ * @param source Markdown 源文本
+ * @param docDir 源文件所在目录：渲染期内注入 setCurrentDocDir，使相对路径图片在
+ *  image 规则 / DOMPurify 钩子里转成 asset:// 绝对地址；渲染完恢复原值（同步段安全）
+ */
+export async function renderMarkdownHeadless(source: string, docDir: string): Promise<string> {
+  const md = kernelMd;
+  if (!md) {
+    // TODO: [需要人工确认] - 内核实例尚未建立（本会话没打开过任何 md 标签）时的兜底：
+    // 零新增依赖红线使此处无法另建降级 markdown-it 实例，先按转义纯文本导出保内容
+    // 不丢；后续可评估挂一个隐藏 MdEditor 实例做预热。
+    const esc = source
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+    return `<pre class="mk-export-plain">${esc}</pre>`;
+  }
+  const prevDir = currentDocDir;
+  setCurrentDocDir(docDir ?? '');
+  try {
+    // 全新 env：内核 mk_raw_html_flag 探测混排原生 HTML，命中即 DOMPurify 净化
+    const html = md.render(source, {});
+    return await replaceMermaidBlocks(html);
+  } finally {
+    setCurrentDocDir(prevDir);
+  }
+}
+
 function toAssetUrl(src: string): string {
   const raw = (src ?? '').trim();
   if (!currentDocDir) return raw;
@@ -454,6 +528,10 @@ export function setupMdRenderer(): void {
           }
         }
       });
+
+      // ---- 内核实例捕获（功能组4-18 批量导出无头渲染）：回调每建一个实例跑一次，
+      //      全部实例同一套配置，捕获最后建好的即代表全体；渲染管线细节见上方注释 ----
+      kernelMd = md as unknown as KernelMd;
     },
     // ---- CM6 扩展注入：文件内查找关键词高亮 + # 标题行装饰 + 专注模式淡出 + 打字机视口居中
     //      + 段落级操作（行侧悬浮手柄：上移/下移/复制/拖拽，编辑/分栏态）

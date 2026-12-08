@@ -4,7 +4,8 @@
  * - open：选一个已有文件夹打开为工作区；
  * - create：新建工作区，名称与存放位置在同一界面填写，确认即在该位置下建目录；
  * - file：选一个已有文件（单击选中、双击直接打开）；
- * - save：选目录 + 填写文件名，确认后由调用方写入（覆盖前有明确提示）。
+ * - save：选目录 + 填写文件名，确认后由调用方写入（覆盖前有明确提示）；
+ * - multi：多选已有文件（单击勾选/取消，切换目录清空已选；功能组4-18 批量导出）。
  */
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { ArrowUp, File as FileIcon, Folder } from '@lucide/vue';
@@ -21,7 +22,7 @@ const props = withDefaults(
   defineProps<{
     visible: boolean;
     title: string;
-    mode?: 'open' | 'create' | 'file' | 'save';
+    mode?: 'open' | 'create' | 'file' | 'save' | 'multi';
     /** 首次定位目录（也可传文件路径，后端落到父目录并预选）；为空时由后端给默认落点 */
     initialPath?: string;
     /** create 模式的初始名称；save 模式的默认文件名 */
@@ -38,6 +39,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'select', path: string): void;
+  (e: 'selectMulti', paths: string[]): void;
   (e: 'create', parent: string, name: string): void;
   (e: 'save', path: string): void;
   (e: 'cancel'): void;
@@ -46,8 +48,9 @@ const emit = defineEmits<{
 const isCreate = computed(() => props.mode === 'create');
 const isSave = computed(() => props.mode === 'save');
 const isFile = computed(() => props.mode === 'file');
-/** 文件/保存模式需要后端同时列出当前目录文件 */
-const listsFiles = computed(() => isFile.value || isSave.value);
+const isMulti = computed(() => props.mode === 'multi');
+/** 文件/保存/多选模式需要后端同时列出当前目录文件 */
+const listsFiles = computed(() => isFile.value || isSave.value || isMulti.value);
 
 const current = ref('');
 const parent = ref<string | null>(null);
@@ -62,6 +65,8 @@ const pathInput = ref('');
 const name = ref('');
 /** file 模式当前选中的文件 */
 const selected = ref('');
+/** multi 模式已勾选的文件（切换目录即清空：跨目录保留会让用户忘掉隐性勾选） */
+const selectedMulti = ref<string[]>([]);
 /** 「显示隐藏项」开关；会话内保留上次选择，不写设置 */
 const showHidden = ref(false);
 /** 快速连点/反复改路径时只认最后一次请求：慢目录的旧响应不能覆盖新位置 */
@@ -194,6 +199,7 @@ const canSubmit = computed(() => {
   if (isCreate.value) return !!trimmedName.value;
   if (isSave.value) return !!saveFileName.value && !nameInvalid.value && !nameIsDir.value;
   if (isFile.value) return !!selected.value;
+  if (isMulti.value) return selectedMulti.value.length > 0;
   return true;
 });
 const footText = computed(() => {
@@ -205,12 +211,17 @@ const footText = computed(() => {
       ? t('workbench.folderPicker.willOpen', { path: selected.value })
       : t('workbench.folderPicker.pickFileHint');
   }
+  if (isMulti.value) {
+    return selectedMulti.value.length
+      ? t('workbench.folderPicker.willOpenMulti', { n: selectedMulti.value.length })
+      : t('workbench.folderPicker.pickFileHint');
+  }
   return t('workbench.folderPicker.willSelect', { path: current.value });
 });
 const primaryText = computed(() => {
   if (isCreate.value) return t('workbench.wsCreate.confirm');
   if (isSave.value) return overwrite.value ? t('workbench.folderPicker.replace') : t('workbench.folderPicker.save');
-  if (isFile.value) return t('workbench.folderPicker.open');
+  if (isFile.value || isMulti.value) return t('workbench.folderPicker.open');
   return t('workbench.folderPicker.select');
 });
 /** 扩展名过滤（file 模式）：比较扩展名而非整名，避免把目录名误判成文件 */
@@ -279,6 +290,8 @@ function apply(res: DirBrowse) {
   dirs.value = res.dirs;
   files.value = res.files;
   selected.value = res.selected ?? '';
+  // 多选不跨目录保留：切走再切回，看不见的隐性勾选比重新点一遍更危险
+  selectedMulti.value = [];
   places.value = res.places;
   roots.value = res.roots;
   truncated.value = res.truncated;
@@ -343,19 +356,34 @@ function goRow(path: string) {
 function go(path: string) {
   void load(path);
 }
-/** 文件行：单击选中（保存模式下是填进文件名框，便于覆盖已有文件） */
+/** 文件行：单击选中（保存模式下是填进文件名框，便于覆盖已有文件；
+ *  多选模式下是勾选/取消勾选） */
 function pickFile(entry: DirEntry) {
+  if (isMulti.value) {
+    const i = selectedMulti.value.findIndex((p) => sameFilePath(p, entry.path));
+    if (i >= 0) selectedMulti.value.splice(i, 1);
+    else selectedMulti.value.push(entry.path);
+    return;
+  }
   if (isSave.value) name.value = entry.name;
   else selected.value = entry.path;
 }
-/** 双击文件行：直接打开 / 直接保存 */
+/** 双击文件行：直接打开 / 直接保存（多选模式不给双击直交，避免误触一击成批） */
 function openFile(entry: DirEntry) {
+  if (isMulti.value) return;
   pickFile(entry);
   submit();
 }
-/** 文件行高亮：保存模式跟文件名框联动，文件模式跟选中项联动（Windows 路径忽略大小写） */
+/** Windows 路径忽略大小写与斜杠形态 */
+function sameFilePath(a: string, b: string): boolean {
+  const norm = (p: string) => p.replaceAll('/', '\\').toLowerCase();
+  return norm(a) === norm(b);
+}
+/** 文件行高亮：保存模式跟文件名框联动，文件模式跟选中项联动，
+ *  多选模式跟勾选数组成员联动（Windows 路径忽略大小写） */
 function isFileOn(entry: DirEntry): boolean {
   if (isSave.value) return !!saveFileName.value && saveFileName.value.toLowerCase() === entry.name.toLowerCase();
+  if (isMulti.value) return selectedMulti.value.some((p) => sameFilePath(p, entry.path));
   const norm = (p: string) => p.replaceAll('/', '\\').toLowerCase();
   return !!selected.value && norm(selected.value) === norm(entry.path);
 }
@@ -391,6 +419,7 @@ function submit() {
   if (isCreate.value) emit('create', current.value, trimmedName.value);
   else if (isSave.value) emit('save', targetPath.value);
   else if (isFile.value) emit('select', selected.value);
+  else if (isMulti.value) emit('selectMulti', [...selectedMulti.value]);
   else emit('select', current.value);
 }
 
@@ -434,6 +463,7 @@ watch(
       dirs.value = [];
       files.value = [];
       selected.value = '';
+      selectedMulti.value = [];
       places.value = [];
       roots.value = [];
       truncated.value = false;
@@ -593,6 +623,7 @@ watch(
               @click="pickFile(f)"
               @dblclick="openFile(f)"
             >
+              <span v-if="isMulti" class="fp-check" :class="{ checked: isFileOn(f) }" aria-hidden="true"></span>
               <FileIcon class="fp-ic" />
               <span class="fp-name">{{ f.name }}</span>
             </button>
@@ -926,6 +957,29 @@ watch(
   height: 15px;
   flex: none;
   color: var(--mk-fg-muted);
+}
+/* multi 模式文件行勾选框：纯视觉指示（行本身即按钮，不嵌套交互控件） */
+.fp-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--mk-border-strong);
+  border-radius: 3px;
+}
+.fp-check.checked {
+  background: var(--mk-accent);
+  border-color: var(--mk-accent);
+}
+.fp-check.checked::after {
+  content: '';
+  display: block;
+  width: 4px;
+  height: 8px;
+  margin: 1px auto 0;
+  border: solid var(--mk-accent-fg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 .fp-name {
   overflow: hidden;

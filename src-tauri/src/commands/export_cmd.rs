@@ -3,11 +3,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use tauri::async_runtime::spawn_blocking;
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use crate::commands::file_cmd::grant_picked;
+use crate::commands::file_cmd::{grant_picked, spawn_io};
 use crate::error::{AppError, AppResult};
-use crate::models::EpubPayload;
+use crate::models::{CssTemplateMeta, EpubPayload};
+use crate::services::css_template_service;
 use crate::services::epub_service;
 use crate::services::fs_service;
 use crate::state::AppState;
@@ -111,8 +112,15 @@ pub async fn export_pdf(
         // ① 定位系统 Edge
         let edge = find_edge("导出 PDF 依赖系统 Edge 浏览器。请改用顶栏「打印 PDF」。")?;
 
-        // ② 临时 HTML（temp 目录 ASCII 路径，file:// URL 免编码）
-        let tmp_dir = std::env::temp_dir().join(format!("fastmd-pdf-{}", std::process::id()));
+        // ② 临时 HTML（temp 目录 ASCII 路径，file:// URL 免编码）。
+        //    坑14：目录名追加 uuid 段——固定 `{prefix}-{pid}` 在多进程并发导出时
+        //    会互删对方的临时目录（下方 remove_dir_all 先清后建），偶发竞态失败；
+        //    uuid 一次一目录、用完即删，并发互不干扰。
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "fastmd-pdf-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir)?;
         let html_path = tmp_dir.join("print.html");
@@ -196,7 +204,12 @@ pub async fn export_long_image(
     let w = width.clamp(320, 2400);
     let out = spawn_blocking(move || {
         let edge = find_edge("导出长图依赖系统 Edge 浏览器。")?;
-        let tmp_dir = std::env::temp_dir().join(format!("fastmd-shot-{}", std::process::id()));
+        // 坑14：同 export_pdf——uuid 段防多进程并发互删临时目录
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "fastmd-shot-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir)?;
         let html_path = tmp_dir.join("shot.html");
@@ -311,4 +324,36 @@ pub async fn export_epub(
     .map_err(spawn_err)??;
     grant_picked(&state, Path::new(&out));
     Ok(out)
+}
+
+/// 探测系统 Edge（功能组4-18 批量导出 PDF 前置门禁）：true = 可用。
+/// 不做安装引导；false 时前端批量弹窗置灰 PDF 选项并提示可改用 HTML。
+#[tauri::command]
+pub async fn probe_edge() -> AppResult<bool> {
+    let ok = spawn_blocking(|| find_edge("批量导出 PDF 依赖系统 Edge 浏览器，可改用 HTML。").is_ok())
+        .await
+        .map_err(spawn_err)?;
+    Ok(ok)
+}
+
+/// CSS 模板三命令（功能组4-18 批量导出）：存储在应用内部数据目录
+/// （app_config_dir/css-templates），同 history 口径无需授权白名单与 State；
+/// 文件 IO 一律走 spawn_io 挪出 async runtime。
+#[tauri::command]
+pub async fn list_css_templates(app: AppHandle) -> AppResult<Vec<CssTemplateMeta>> {
+    spawn_io(move || css_template_service::list(&app)).await
+}
+
+#[tauri::command]
+pub async fn save_css_template(
+    app: AppHandle,
+    name: String,
+    css: String,
+) -> AppResult<CssTemplateMeta> {
+    spawn_io(move || css_template_service::save(&app, &name, &css)).await
+}
+
+#[tauri::command]
+pub async fn delete_css_template(app: AppHandle, name: String) -> AppResult<()> {
+    spawn_io(move || css_template_service::delete(&app, &name)).await
 }

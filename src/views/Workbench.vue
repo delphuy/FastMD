@@ -44,6 +44,10 @@ const VersionHistoryDialog = defineAsyncComponent(() => import('../components/Ve
 /** EPUB 导出元信息弹窗（功能组4-4）懒加载：点开才挂载；书名/作者/拆分级别表单全在
  *  弹窗内自管，确认上抛 {title, author, splitLevel} 交本组件走导出流水线 */
 const EpubExportDialog = defineAsyncComponent(() => import('../components/EpubExportDialog.vue'));
+/** CSS 模板批量导出弹窗（功能组4-18）懒加载：点开才挂载；多选源文件 / 模板
+ *  管理 / 串行导出（进度 k/N、可停止、单文件失败续跑）全在弹窗内自管，
+ *  运行态经 @busy 上抛占 exportingWord 导出锁 */
+const BatchExportDialog = defineAsyncComponent(() => import('../components/BatchExportDialog.vue'));
 import ImagePreview from '../components/preview/ImagePreview.vue';
 import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
@@ -2075,6 +2079,38 @@ async function doExportPdf() {
   }
 }
 
+/** CSS 模板批量导出（功能组4-18）：入口只开弹窗——多选源文件 / CSS 模板 / 格式 /
+ *  输出目录 / 串行进度全在 BatchExportDialog 内自管，运行态经 @busy 上抛占导出锁。
+ *  「当前文档样式」= 活动 md 标签源码里内嵌的 <style> 块拼接（导出链路 extraCss
+ *  原样注入、跨文档复用）；非 md 标签 / 无内嵌样式时为空串（弹窗内存为按钮置灰） */
+const batchExport = ref({ visible: false, currentStyleCss: '' });
+
+const BATCH_STYLE_RE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+
+function extractStyleBlocks(source: string): string {
+  const parts: string[] = [];
+  for (const m of source.matchAll(BATCH_STYLE_RE)) {
+    const css = m[1].trim();
+    if (css) parts.push(css);
+  }
+  return parts.join('\n');
+}
+
+function doBatchExport() {
+  if (exportingWord.value) return;
+  const tab = tabs.activeTab;
+  const css =
+    tab && !tabs.activeIsPreview && tab.kind === 'md'
+      ? extractStyleBlocks(tab.content)
+      : '';
+  batchExport.value = { visible: true, currentStyleCss: css };
+}
+
+/** 批量运行态上抛 → 共用 exportingWord 导出互斥锁（运行中菜单导出组置灰） */
+function onBatchExportBusy(v: boolean) {
+  exportingWord.value = v;
+}
+
 /** 长图的 :root 变量：全局字号/字体写在 <html> 行内样式里，headless 文档的
  *  collectStyles 抓不到，必须显式带过去，否则按默认 13px 出图 */
 function shotRootVars(): Record<string, string> {
@@ -2967,6 +3003,7 @@ const petBlocked = computed(
     wsCreate.value.visible ||
     folderPicker.value.visible ||
     filePicker.visible ||
+    batchExport.value.visible ||
     wsRemoveAll.value ||
     !!externalConflict.value,
 );
@@ -3442,6 +3479,7 @@ watch(() => editor.mode, (m) => {
       @export-word="doExportWord"
       @export-single-md="doExportSingleMd"
       @export-epub="doExportEpub"
+      @batch-export="doBatchExport"
       @export-pdf="doExportPdf"
       @export-long-image="doExportLongImage"
       @print-pdf="doPrintPdf"
@@ -3726,6 +3764,16 @@ watch(() => editor.mode, (m) => {
       @confirm="onEpubExportConfirm"
     />
 
+    <!-- CSS 模板批量导出弹窗（功能组4-18）：v-if + visible 双绑（同款挂载惯例）；
+         多选 / 模板 / 串行进度全在弹窗内，运行态 @busy 上抛占导出锁 -->
+    <BatchExportDialog
+      v-if="batchExport.visible"
+      :visible="batchExport.visible"
+      :current-style-css="batchExport.currentStyleCss"
+      @close="batchExport.visible = false"
+      @busy="onBatchExportBusy"
+    />
+
     <!-- 关闭确认（单标签 / 批量关闭 / 关窗口 三态共用） -->
     <AppDialog
       :visible="closeConfirm.visible"
@@ -3795,6 +3843,7 @@ watch(() => editor.mode, (m) => {
       :exts="filePicker.request.exts ?? []"
       @select="filePicker.close($event)"
       @save="filePicker.close($event)"
+      @select-multi="filePicker.closeMulti($event)"
       @cancel="filePicker.close(null)"
     />
 

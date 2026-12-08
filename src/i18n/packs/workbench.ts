@@ -52,6 +52,8 @@ export default {
         willOpen: '将打开：{path}',
         willSave: '将保存到：{path}',
         pickFileHint: '单击选择文件，双击直接打开',
+        // 功能组4-18：file / multi 模式的页脚计数
+        willOpenMulti: '已选 {n} 个文件',
         fileName: '文件名',
         fileNamePlaceholder: '文件名（含扩展名）',
         overwriteHint: '同名文件已存在，确认后将覆盖',
@@ -328,6 +330,7 @@ export default {
         willOpen: 'Open: {path}',
         willSave: 'Save to: {path}',
         pickFileHint: 'Click to select, double-click to open',
+        willOpenMulti: '{n} file(s) selected',
         fileName: 'File name',
         fileNamePlaceholder: 'File name (with extension)',
         overwriteHint: 'A file with this name exists and will be replaced',

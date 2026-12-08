@@ -7,7 +7,7 @@ import {
   Pencil, Columns2, BookOpen,   Search, FileCode2, Printer,
   Sun, Moon, Settings, Minus, Plus, Download, Lock,
   PanelLeftOpen, PanelLeftClose,
-  FileText, ArrowRightLeft, FileType, ImageDown, FileDown, History,
+  FileText, ArrowRightLeft, FileType, ImageDown, FileDown, Files, History,
   Minus as WinMin, Square, Copy, X,
 } from '@lucide/vue';
 
@@ -77,6 +77,8 @@ const emit = defineEmits<{
   (e: 'export-word'): void;
   (e: 'export-single-md'): void;
   (e: 'export-epub'): void;
+  /** CSS 模板批量导出（功能组4-18）：不要求当前标签是 md，导出中即置灰 */
+  (e: 'batch-export'): void;
   (e: 'export-pdf'): void;
   (e: 'export-long-image'): void;
   (e: 'print-pdf'): void;
@@ -417,6 +419,7 @@ function onExportItem(
     | 'export-word'
     | 'export-single-md'
     | 'export-epub'
+    | 'batch-export'
     | 'export-pdf'
     | 'export-long-image'
     | 'print-pdf'
@@ -428,6 +431,7 @@ function onExportItem(
   else if (e === 'export-word') emit('export-word');
   else if (e === 'export-single-md') emit('export-single-md');
   else if (e === 'export-epub') emit('export-epub');
+  else if (e === 'batch-export') emit('batch-export');
   else if (e === 'export-pdf') emit('export-pdf');
   else if (e === 'export-long-image') emit('export-long-image');
   else if (e === 'print-pdf') emit('print-pdf');
@@ -577,6 +581,11 @@ function onDocKeydown(e: KeyboardEvent) {
           <button class="mk-menu-item om-item" :disabled="!exportable || props.exporting" @click="onExportItem('export-epub')">
             <BookOpen class="om-ic" />
             <span class="om-label">{{ t('toolbar.exportEpub') }}</span>
+          </button>
+          <!-- 功能组4-18：批量导出不依赖当前标签（源文件走多选器），仅导出互斥锁置灰 -->
+          <button class="mk-menu-item om-item" :disabled="props.exporting" @click="onExportItem('batch-export')">
+            <Files class="om-ic" />
+            <span class="om-label">{{ t('toolbar.batchExport') }}</span>
           </button>
           <button class="mk-menu-item om-item" :disabled="!exportable || props.exporting" @click="onExportItem('export-pdf')">
             <FileType class="om-ic" />

@@ -571,3 +571,15 @@ pub struct EpubImage {
     pub media_type: String,
     pub data_base64: String,
 }
+
+/// CSS 模板元数据（功能组4-18 批量导出）：`$APPCONFIG/css-templates/{name}.css`
+/// 的内存形态，name = 文件名去扩展名（同名即同一条模板，保存即覆盖）。
+/// 字段与 src/api/types.ts 的 CssTemplateMeta 镜像。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CssTemplateMeta {
+    /// 模板名（文件名 stem；已过 sanitize：穿越/非法字符在服务层拒绝）
+    pub name: String,
+    /// 模板 CSS 全文（导出时由前端追加在收集样式之后）
+    pub css: String,
+}

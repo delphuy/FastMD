@@ -105,10 +105,16 @@ async function inlineContentImages(html: string): Promise<{ html: string; failed
 /**
  * 组装自包含打印文档。
  * @param contentHtml 预览快照 innerHTML（md = MdPreview 产物；mh = wangEditor 显示态 HTML）
+ * @param opts.extraCss 追加在收集样式之后的额外 CSS（功能组4-18 CSS 模板），
+ *  排在最后以压过应用样式；既有调用不传时行为与原先完全一致
  */
-export async function buildPrintDocument(contentHtml: string): Promise<string> {
+export async function buildPrintDocument(
+  contentHtml: string,
+  opts?: { extraCss?: string },
+): Promise<string> {
   const [css, img] = await Promise.all([collectStyles(), inlineContentImages(contentHtml)]);
   const title = document.title || 'print';
+  const extra = (opts?.extraCss ?? '').trim();
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -123,7 +129,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
 <style>
 ${css}
 </style>
-</head>
+${extra ? `<style>\n${extra}\n</style>\n` : ''}</head>
 <body><div class="mk-export-host" style="display:block">${img.html}</div></body>
 </html>`;
 }
