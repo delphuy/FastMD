@@ -7,7 +7,7 @@ import {
   Pencil, Columns2, BookOpen,   Search, FileCode2, Printer,
   Sun, Moon, Settings, Minus, Plus, Download, Lock,
   PanelLeftOpen, PanelLeftClose,
-  FileText, ArrowRightLeft, FileType, ImageDown, History,
+  FileText, ArrowRightLeft, FileType, ImageDown, FileDown, History,
   Minus as WinMin, Square, Copy, X,
 } from '@lucide/vue';
 
@@ -40,6 +40,8 @@ const props = defineProps<{
   typewritable?: boolean;
   /** 激活标签可导出 HTML / Word（md/mh，D8 起 mh 放开）：false 时菜单项灰掉 */
   exportable?: boolean;
+  /** 激活标签为 Markdown（.md）：单文件 MD 导出可用（引用图片内嵌只对 md 源码有意义）；false 时菜单项灰掉 */
+  singleMdExportable?: boolean;
   /** 激活标签可打印 PDF（md 内核 ExportPDF / mh 富文本导出）：false 时菜单项灰掉 */
   printable?: boolean;
   /** 导出进行中（Word/PDF/HTML）：trigger 显示 loading，导出项禁用防重复触发 */
@@ -73,6 +75,7 @@ const emit = defineEmits<{
   (e: 'search'): void;
   (e: 'export-html'): void;
   (e: 'export-word'): void;
+  (e: 'export-single-md'): void;
   (e: 'export-pdf'): void;
   (e: 'export-long-image'): void;
   (e: 'print-pdf'): void;
@@ -411,6 +414,7 @@ function onExportItem(
   e:
     | 'export-html'
     | 'export-word'
+    | 'export-single-md'
     | 'export-pdf'
     | 'export-long-image'
     | 'print-pdf'
@@ -420,6 +424,7 @@ function onExportItem(
   closeMenu();
   if (e === 'export-html') emit('export-html');
   else if (e === 'export-word') emit('export-word');
+  else if (e === 'export-single-md') emit('export-single-md');
   else if (e === 'export-pdf') emit('export-pdf');
   else if (e === 'export-long-image') emit('export-long-image');
   else if (e === 'print-pdf') emit('print-pdf');
@@ -561,6 +566,10 @@ function onDocKeydown(e: KeyboardEvent) {
           <button class="mk-menu-item om-item" :disabled="!exportable || props.exporting" @click="onExportItem('export-word')">
             <FileText class="om-ic" />
             <span class="om-label">{{ t('toolbar.exportWord') }}</span>
+          </button>
+          <button class="mk-menu-item om-item" :disabled="!singleMdExportable || props.exporting" @click="onExportItem('export-single-md')">
+            <FileDown class="om-ic" />
+            <span class="om-label">{{ t('toolbar.exportSingleMd') }}</span>
           </button>
           <button class="mk-menu-item om-item" :disabled="!exportable || props.exporting" @click="onExportItem('export-pdf')">
             <FileType class="om-ic" />

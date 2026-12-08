@@ -1930,6 +1930,47 @@ async function doExportWord() {
   }
 }
 
+/** 单文件 Markdown 导出（功能组4-17）：tab.content 源码里的本地图片引用内嵌为
+ *  data: Base64 → saveTextAt 写选择器目标；相对路径按文档目录解析、绝对路径转
+ *  asset:// 直读（零 Rust 改动），读不到的保留原引用并 toast 汇总。与其他导出
+ *  共用 exportingWord 互斥锁（同一任务级导出语义） */
+async function doExportSingleMd() {
+  const tab = tabs.activeTab;
+  if (!tab || tabs.activeIsPreview) return;
+  if (tab.kind !== 'md') return; // 入口仅对 .md 标签开放（Toolbar 已置灰，双保险）
+  if (exportingWord.value) return;
+  exportingWord.value = true;
+  try {
+    // 空文档门禁先于选择器（与 Word 社区引擎同口径：没内容就不弹保存框）
+    if (!tab.content.trim()) {
+      editor.showToast(t('export.singleMd.empty'), 'error');
+      return;
+    }
+    const target = await pickSaveTarget(
+      t('toolbar.exportSingleMd'),
+      exportTargetName(tab.path ?? t('workbench.untitledMd'), 'md'),
+      'md',
+      exportStartDir(),
+    );
+    if (!target) return;
+    editor.showToast(t('workbench.toast.exporting'), 'info');
+    // ★ 转换模块点开导出才动态取（D4）：bundleSingleMd 静态引用 docxAssets，
+    //   留静态 import 会把图片字节处理链提前钉进首屏 chunk
+    const { bundleMarkdownDetailed } = await import('../convert/bundleSingleMd');
+    const result = await bundleMarkdownDetailed(tab.content, tab.path ?? '');
+    const out = await saveTextAt(target, result.md);
+    pet.notifyExport('Markdown');
+    editor.showToast(t('export.singleMd.exported', { path: out.path, n: result.embedded }), 'success');
+    if (result.failed > 0) {
+      editor.showToast(t('export.singleMd.imageFailed', { n: result.failed }), 'info');
+    }
+  } catch (err) {
+    editor.showToast(t('workbench.toast.exportFailed', { msg: err instanceof Error ? err.message : String(err) }), 'error');
+  } finally {
+    exportingWord.value = false;
+  }
+}
+
 /** PDF 导出（2026-10-13；Edge 打印引擎版）：md → 导出宿主 innerHTML 快照；mh → getDisplayHtml() 显示态 HTML。
  *  两路 → buildPrintDocument 自包含化（样式/字体/图片全内联，复用 .mk-export-host 打印结构）
  *  → exportPdf（Rust 调系统 Edge headless --print-to-pdf：矢量文字型 PDF + CSS 完整保真 + 智能分页）。
@@ -3315,6 +3356,7 @@ watch(() => editor.mode, (m) => {
       :read-lockable="readLockable"
       :history-available="historyAvailable"
       :exportable="canExportHtml"
+      :single-md-exportable="isMdTab"
       :printable="canPrintPdf"
       :exporting="exportingWord"
       :mode-bar-position="settings.settings.modeBarPosition"
@@ -3336,6 +3378,7 @@ watch(() => editor.mode, (m) => {
       @search="openGlobalSearch"
       @export-html="doExportHtml"
       @export-word="doExportWord"
+      @export-single-md="doExportSingleMd"
       @export-pdf="doExportPdf"
       @export-long-image="doExportLongImage"
       @print-pdf="doPrintPdf"
