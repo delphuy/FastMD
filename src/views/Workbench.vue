@@ -100,7 +100,7 @@ import { IpcError } from '../api/ipc';
 import { createWorkspaceDir, getDefaultWorkspaceParent } from '../api/workspaceApi';
 import type { WordStyleOpts } from '../convert/htmlToDocx';
 import { allowAssetDir } from '../api/imageApi';
-import type { EditorMode, PreviewBarMode, ReadLayout, ThemeKind } from '../api/types';
+import type { EditorMode, FolderAppearance, PreviewBarMode, ReadLayout, ThemeKind } from '../api/types';
 import { DEFAULT_SETTINGS, FONT_MAX, FONT_MIN, FONT_STEP } from '../api/types';
 import { fileKind, isCodeExt } from '../utils/fileKind';
 import type { TableOp } from '../utils/mdTable';
@@ -113,6 +113,7 @@ import { expandReplacement, findMatchAt, replaceAll, type FindOptions, type Repl
 import { TEMPLATES, type MdTemplate } from '../utils/markdownTemplate';
 import { debounce } from '../utils/common';
 import { isPathInside, isWinStylePath, joinPath, joinRelPath } from '../utils/pathJoin';
+import { effectiveAppearance, normalizeFolderKey, setFolderAppearanceContext } from '../utils/folderAppearance';
 import { useI18n } from '../i18n';
 
 const { t } = useI18n();
@@ -1536,15 +1537,51 @@ function toggleTheme() {
   const next: ThemeKind = settings.isDark ? 'light' : 'dark';
   void settings.update({ themeMode: next });
 }
+// ---------- 文件夹独立外观（功能清单#25） ----------
+/** 当前工作区根的覆盖条目（无条目/无工作区 = undefined）：存在即「开」，
+ *  字号快捷键链据此决定改条目还是改全局 */
+const wsFolderEntry = computed<FolderAppearance | undefined>(() =>
+  ws.root ? settings.settings.folderAppearances[normalizeFolderKey(ws.root)] : undefined);
+/** 当前生效外观（含字段级回落链的解析结果）：引擎绑定的行距/每行字数/版式/预览
+ *  主题全部从这里取，不再直读全局设置——命中文件夹条目的字段自动覆盖全局 */
+const effAppearance = computed(() => effectiveAppearance(settings.settings, ws.root, activeDocPath.value));
+/** 字号 toast：工作区有条目时显示条目字号并标注「当前文件夹专属」 */
+function toastFontSize() {
+  const n = wsFolderEntry.value?.fontSize ?? settings.settings.fontSize;
+  editor.showToast(
+    wsFolderEntry.value ? t('toolbar.fontZoomTipFolder', { n }) : t('toolbar.fontZoomTip', { n }),
+    'info',
+  );
+}
+/* 工作区根/活动文档变化：把上下文注入 folderAppearance（settingsStore 不直接
+   import workspace/tabs store——那会形成模块环，见 utils/folderAppearance 头注释），
+   并立即重刷外观 CSS 变量——切工作区/切标签后 --mk-font-size 等落到新目录口径上 */
+watch([() => ws.root, activeDocPath], ([root, doc]) => {
+  setFolderAppearanceContext(root, doc);
+  settings.applyTheme();
+}, { immediate: true });
+
 /** 字号一档 = 0.5px（范围 12~24）。先钳范围、再折到 0.5 网格上：
- *  浮点连加会漂出整半档之外的值（15.1 之类），而设置里的 range 与 --mk-font-size 只认整半档 */
+ *  浮点连加会漂出整半档之外的值（15.1 之类），而设置里的 range 与 --mk-font-size 只认整半档。
+ *  基准取生效值：工作区有条目时改的是条目里的文件夹字号，没有条目保持全局原行为 */
 function changeFont(delta: number) {
-  const next = Math.min(FONT_MAX, Math.max(FONT_MIN, settings.settings.fontSize + delta));
-  void settings.update({ fontSize: Math.round(next * 2) / 2 });
-}/** Ctrl+0：回到默认字号（值取 DEFAULT_SETTINGS，别在这儿重抄默认值） */
+  const base = wsFolderEntry.value?.fontSize ?? settings.settings.fontSize;
+  const next = Math.min(FONT_MAX, Math.max(FONT_MIN, base + delta));
+  const snapped = Math.round(next * 2) / 2;
+  if (wsFolderEntry.value) void settings.applyFolderAppearance({ fontSize: snapped });
+  else void settings.update({ fontSize: snapped });
+}
+/** Ctrl+0：回到默认字号（值取 DEFAULT_SETTINGS，别在这儿重抄默认值）。
+ *  有文件夹条目：只把条目字号重置为默认值（删条目是设置页「重置为跟随全局」的职责，
+ *  快捷键不动开关） */
 function resetFont() {
-  void settings.update({ fontSize: DEFAULT_SETTINGS.fontSize });
-  editor.showToast(t('toolbar.fontZoomTip', { n: DEFAULT_SETTINGS.fontSize }), 'info');
+  if (wsFolderEntry.value) {
+    void settings.applyFolderAppearance({ fontSize: DEFAULT_SETTINGS.fontSize });
+    editor.showToast(t('toolbar.fontZoomTipFolder', { n: DEFAULT_SETTINGS.fontSize }), 'info');
+  } else {
+    void settings.update({ fontSize: DEFAULT_SETTINGS.fontSize });
+    editor.showToast(t('toolbar.fontZoomTip', { n: DEFAULT_SETTINGS.fontSize }), 'info');
+  }
 }
 
 /** Ctrl/⌘+滚轮调整全局字号：编辑态/分栏态/阅读态统一走 --mk-font-size
@@ -1558,7 +1595,7 @@ function onFontWheel(e: WheelEvent) {
   e.preventDefault();
   changeFont(e.deltaY < 0 ? FONT_STEP : -FONT_STEP);
   // 轻提示反馈当前字号：滚轮连续滚动时 toast 去重合并（同文案同类型），最多 3 条并存
-  editor.showToast(t('toolbar.fontZoomTip', { n: settings.settings.fontSize }), 'info');
+  toastFontSize();
 }
 
 // ---------- 大纲跳转 ----------
@@ -2837,14 +2874,20 @@ function onCtxMode(mode: EditorMode): void {
  *  顺手清零「每行字数」：档位与按字数覆写互斥，点档位即回跟随（同设置面板选档行为） */
 function onCtxLayout(layout: ReadLayout): void {
   editorCtx.value = null;
-  void settings.update({ readLayout: layout, charsPerLine: 0 });
+  // 文件夹独立外观（F25）：条目存在时改写工作区覆盖项（与 changeFont 同构）——
+  // 引擎绑定走 effAppearance，条目会盖住全局值，写全局等于界面纹丝不动；
+  // F23「点档位归零每行字数」语义在条目内同样成立
+  if (wsFolderEntry.value) void settings.applyFolderAppearance({ readLayout: layout, charsPerLine: 0 });
+  else void settings.update({ readLayout: layout, charsPerLine: 0 });
 }
 
 /** 右键「预览主题」：md 预览窗格专用，与设置面板「预览主题」同一字段，写进设置跨重启保持。
  *  主题只是给 .md-editor-preview 换主题类，改完当帧生效（引擎 watch 会顺势重测行高） */
 function onCtxPreviewTheme(theme: string): void {
   editorCtx.value = null;
-  void settings.update({ previewTheme: theme });
+  // 文件夹独立外观（F25）：条目存在时改写工作区覆盖项，理由同 onCtxLayout
+  if (wsFolderEntry.value) void settings.applyFolderAppearance({ previewTheme: theme });
+  else void settings.update({ previewTheme: theme });
 }
 
 /** 右键「预览工具条」三档：图片 / HTML / SVG 共用这一份状态，写进设置跨重启保持。
@@ -3184,13 +3227,13 @@ function onKeydown(e: KeyboardEvent) {
   if (e.code === 'Equal' || e.code === 'NumpadAdd') {
     e.preventDefault();
     changeFont(FONT_STEP);
-    editor.showToast(t('toolbar.fontZoomTip', { n: settings.settings.fontSize }), 'info');
+    toastFontSize();
     return;
   }
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
     e.preventDefault();
     changeFont(-FONT_STEP);
-    editor.showToast(t('toolbar.fontZoomTip', { n: settings.settings.fontSize }), 'info');
+    toastFontSize();
     return;
   }
   if (e.code === 'Digit0' || e.code === 'Numpad0') {
@@ -3579,10 +3622,10 @@ watch(() => editor.mode, (m) => {
                   :mode="mdEditorMode"
                   :active="isMdTab"
                   :theme="settings.themeMode"
-                  :preview-theme="settings.settings.previewTheme"
-                  :read-layout="settings.settings.readLayout"
-                  :line-height="settings.settings.lineHeight"
-                  :chars-per-line="settings.settings.charsPerLine"
+                  :preview-theme="effAppearance.previewTheme"
+                  :read-layout="effAppearance.readLayout"
+                  :line-height="effAppearance.lineHeight"
+                  :chars-per-line="effAppearance.charsPerLine"
                   :show-toolbar="settings.settings.showToolbar"
                   :focus-mode="settings.settings.focusMode"
                   :focus-scope="settings.settings.focusScope"
@@ -3620,8 +3663,8 @@ watch(() => editor.mode, (m) => {
                   :focus-mode="settings.settings.focusMode"
                   :doc-path="activeDocPath"
                   :language="settings.settings.language"
-                  :read-layout="settings.settings.readLayout"
-                  :chars-per-line="settings.settings.charsPerLine"
+                  :read-layout="effAppearance.readLayout"
+                  :chars-per-line="effAppearance.charsPerLine"
                   :show-toolbar="settings.settings.showToolbar"
                   @update:model-value="onMhContentChange"
                   @save="onMhSave"
@@ -3909,8 +3952,8 @@ watch(() => editor.mode, (m) => {
       :line-wrap="settings.settings.codeLineWrap"
       :plain-text="isPlainTextTab"
       :svg="isSvgTab"
-      :read-layout="settings.settings.readLayout"
-      :preview-theme="settings.settings.previewTheme"
+      :read-layout="effAppearance.readLayout"
+      :preview-theme="effAppearance.previewTheme"
       :bar-mode="settings.settings.previewBarMode"
       :mode="editor.mode"
       :read-locked="!!tabs.activeTab?.readLocked"

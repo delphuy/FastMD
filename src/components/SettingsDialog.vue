@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Download, ExternalLink, SquareArrowOutUpRight, Info, Keyboard, Palette, RefreshCw, SlidersHorizontal } from '@lucide/vue';
 import pkg from '../../package.json';
 import { useSettingsStore } from '../stores/settingsStore';
+import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useI18n } from '../i18n';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { openUrl } from '../api/fileApi';
@@ -10,7 +11,8 @@ import { flushSessionSnapshot } from '../utils/sessionSnapshot';
 import { BRAND_NAME } from '../utils/brand';
 import { altKey, modKey, shiftKey } from '../utils/keyHint';
 import { PREVIEW_THEMES } from '../utils/previewTheme';
-import type { AppSettings } from '../api/types';
+import { normalizeFolderKey } from '../utils/folderAppearance';
+import type { AppSettings, FolderAppearance } from '../api/types';
 import { FONT_MAX, FONT_MIN } from '../api/types';
 import SettingsHintIcon from './SettingsHintIcon.vue';
 import FontFamilyPicker from './FontFamilyPicker.vue';
@@ -172,6 +174,38 @@ function patch(p: Partial<AppSettings>) {
   void settings.update(p);
 }
 
+/* ---- 文件夹独立外观（功能清单#25） ----
+   开关 = 当前工作区根在 folderAppearances 里有没有条目：开 = 下面的外观
+   控件读写条目（显示值 = 条目字段 ?? 全局，改动只叠加条目字段），关 = 读写
+   全局（原行为）。关闭开关与「重置为跟随全局」等价，都删条目——字段级覆盖
+   下不存在「关了还残留隐藏值」（坑9「清晰」）；零污染：条目只存在应用
+   配置里，不往笔记目录写任何文件 */
+const ws = useWorkspaceStore();
+const folderKey = computed(() => (ws.root ? normalizeFolderKey(ws.root) : null));
+const folderEntry = computed(() =>
+  folderKey.value ? settings.settings.folderAppearances[folderKey.value] : undefined);
+const folderOn = computed(() => !!folderEntry.value);
+/* 六个外观控件的显示值：条目字段优先，未覆盖回全局；关着时与全局完全一致 */
+const faFontFamily = computed(() => folderEntry.value?.fontFamily ?? settings.settings.fontFamily);
+const faFontSize = computed(() => folderEntry.value?.fontSize ?? settings.settings.fontSize);
+const faLineHeight = computed(() => folderEntry.value?.lineHeight ?? settings.settings.lineHeight);
+const faCharsPerLine = computed(() => folderEntry.value?.charsPerLine ?? settings.settings.charsPerLine);
+const faReadLayout = computed(() => folderEntry.value?.readLayout ?? settings.settings.readLayout);
+const faPreviewTheme = computed(() => folderEntry.value?.previewTheme ?? settings.settings.previewTheme);
+/** 外观控件统一写入口：开着写条目字段（工作区根由 settingsStore 从
+    folderAppearance 上下文取，此处不重复传），关着走全局 patch 原行为 */
+function writeAppearance(fields: Partial<FolderAppearance>) {
+  if (folderOn.value) void settings.applyFolderAppearance(fields);
+  else patch(fields);
+}
+/** 开关：开 = 落一个空条目占位（开 = 有条目，之后逐控件叠加字段）；
+    关 = 删条目（与「重置为跟随全局」按钮同效） */
+function onFolderToggle(e: Event) {
+  const on = (e.target as HTMLInputElement).checked;
+  if (on) void settings.applyFolderAppearance({});
+  else settings.clearFolderAppearance();
+}
+
 /* ---- 排版自定义（功能清单#23）：行距 + 每行字数 ----
    行距 1.0~3.0 步进 0.05（默认 1.75）；每行字数 0=跟随内容版式档位，
    1~120 按当前字号覆写正文列宽（常用 35~60）。上下限与 Rust 端
@@ -182,16 +216,16 @@ const CHARS_PER_LINE_MIN = 0;
 const CHARS_PER_LINE_MAX = 120;
 
 function onLineHeightChange(e: Event) {
-  patch({ lineHeight: Number((e.target as HTMLInputElement).value) });
+  writeAppearance({ lineHeight: Number((e.target as HTMLInputElement).value) });
 }
 
 function onCharsPerLineChange(e: Event) {
   const raw = (e.target as HTMLInputElement).value.trim();
   if (raw === '' || Number.isNaN(Number(raw))) {
-    patch({ charsPerLine: 0 }); // 清空/非数字 = 清零，回跟随版式档位
+    writeAppearance({ charsPerLine: 0 }); // 清空/非数字 = 清零，回跟随版式档位
     return;
   }
-  patch({ charsPerLine: Math.min(CHARS_PER_LINE_MAX, Math.max(CHARS_PER_LINE_MIN, Math.round(Number(raw)))) });
+  writeAppearance({ charsPerLine: Math.min(CHARS_PER_LINE_MAX, Math.max(CHARS_PER_LINE_MIN, Math.round(Number(raw)))) });
 }
 
 /**
@@ -292,7 +326,7 @@ type HintKey =
   | 'switch' | 'dialog' | 'shortcuts' | 'back-top'
   | 'engine' | 'auto-save' | 'version-history' | 'reading-pos' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'typewriter' | 'line-numbers' | 'smart-paste' | 'img-quality'
   | 'font-family' | 'font-size' | 'line-height' | 'chars-per-line' | 'export-font' | 'export-image'
-  | 'theme-palette' | 'preview-theme' | 'read-layout' | 'outline' | 'welcome'
+  | 'theme-palette' | 'preview-theme' | 'read-layout' | 'outline' | 'welcome' | 'folder-appearance'
   | 'file-tree-meta' | 'tree-width' | 'pet'
   | 'word-engine' | 'word-import';
 const openHint = ref<HintKey | null>(null);
@@ -371,6 +405,28 @@ onBeforeUnmount(onDragEnd);
           <!-- 外观 -->
           <template v-if="active === 'appearance'">
             <div class="sec-title">{{ t('settings.sectionAppearance') }}</div>
+            <!-- 文件夹独立外观（功能清单#25）：开 = 本工作区条目接管下面的外观控件 -->
+            <div class="row">
+              <span class="row-label">
+                {{ t('settings.folderAppearanceToggle') }}
+                <SettingsHintIcon target="folder-appearance" :open="openHint === 'folder-appearance'" @toggle="toggleHint('folder-appearance')" />
+              </span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="folderOn"
+                  :disabled="!ws.root"
+                  @change="onFolderToggle"
+                />
+                <span class="track" />
+              </label>
+            </div>
+            <div v-if="openHint === 'folder-appearance'" id="hint-folder-appearance" class="sec-note">{{ t('settings.folderAppearanceHint') }}</div>
+            <div v-if="!ws.root" class="sec-note">{{ t('settings.folderAppearanceNoWorkspace') }}</div>
+            <div v-if="folderOn" class="row">
+              <span class="row-label" />
+              <button class="link-btn" @click="settings.clearFolderAppearance()">{{ t('settings.folderAppearanceReset') }}</button>
+            </div>
             <div class="row">
               <label>{{ t('settings.themeMode') }}</label>
               <SettingsSelect
@@ -392,13 +448,14 @@ onBeforeUnmount(onDragEnd);
             <div class="row">
               <span class="row-label">
                 {{ t('settings.previewTheme') }}
+                <span v-if="folderOn && folderEntry?.previewTheme !== undefined" class="mk-folder-override-badge">{{ t('settings.folderBadge') }}</span>
                 <SettingsHintIcon target="preview-theme" :open="openHint === 'preview-theme'" @toggle="toggleHint('preview-theme')" />
               </span>
               <SettingsSelect
-                :model-value="settings.settings.previewTheme"
+                :model-value="faPreviewTheme"
                 :options="tr(PREVIEW_THEMES)"
                 :aria-label="t('settings.previewTheme')"
-                @update:model-value="patch({ previewTheme: $event })"
+                @update:model-value="writeAppearance({ previewTheme: $event })"
               />
             </div>
             <div v-if="openHint === 'preview-theme'" id="hint-preview-theme" class="sec-note">{{ t('settings.previewThemeHint') }}</div>
@@ -414,48 +471,52 @@ onBeforeUnmount(onDragEnd);
             <div class="row">
               <span class="row-label">
                 {{ t('settings.layout') }}
+                <span v-if="folderOn && folderEntry?.readLayout !== undefined" class="mk-folder-override-badge">{{ t('settings.folderBadge') }}</span>
                 <SettingsHintIcon target="read-layout" :open="openHint === 'read-layout'" @toggle="toggleHint('read-layout')" />
               </span>
               <SettingsSelect
-                :model-value="settings.settings.readLayout"
+                :model-value="faReadLayout"
                 :options="tr(READ_LAYOUTS)"
                 :aria-label="t('settings.layout')"
-                @update:model-value="patch({ readLayout: $event as AppSettings['readLayout'], charsPerLine: 0 })"
+                @update:model-value="writeAppearance({ readLayout: $event as AppSettings['readLayout'], charsPerLine: 0 })"
               />
             </div>
             <div v-if="openHint === 'read-layout'" id="hint-read-layout" class="sec-note">{{ t('settings.readLayoutHint') }}</div>
             <div class="row">
               <span class="row-label">
                 {{ t('settings.fontFamily') }}
+                <span v-if="folderOn && folderEntry?.fontFamily !== undefined" class="mk-folder-override-badge">{{ t('settings.folderBadge') }}</span>
                 <SettingsHintIcon target="font-family" :open="openHint === 'font-family'" @toggle="toggleHint('font-family')" />
               </span>
               <FontFamilyPicker
-                :model-value="settings.settings.fontFamily"
-                @update:model-value="patch({ fontFamily: $event })"
+                :model-value="faFontFamily"
+                @update:model-value="writeAppearance({ fontFamily: $event })"
               />
             </div>
             <div v-if="openHint === 'font-family'" id="hint-font-family" class="sec-note">{{ t('settings.fontFamilyHint') }}</div>
             <div class="row">
               <span class="row-label">
-                {{ t('settings.fontSize', { n: settings.settings.fontSize }) }}
+                {{ t('settings.fontSize', { n: faFontSize }) }}
+                <span v-if="folderOn && folderEntry?.fontSize !== undefined" class="mk-folder-override-badge">{{ t('settings.folderBadge') }}</span>
                 <SettingsHintIcon target="font-size" :open="openHint === 'font-size'" @toggle="toggleHint('font-size')" />
               </span>
               <input
                 type="range" :min="FONT_MIN" :max="FONT_MAX" step="0.5"
-                :value="settings.settings.fontSize"
-                @change="patch({ fontSize: Number(($event.target as HTMLInputElement).value) })"
+                :value="faFontSize"
+                @change="writeAppearance({ fontSize: Number(($event.target as HTMLInputElement).value) })"
               />
             </div>
             <div v-if="openHint === 'font-size'" id="hint-font-size" class="sec-note">{{ t('settings.fontSizeHint') }}</div>
             <!-- 行距（排版自定义#23）：滑条 1.0~3.0 步进 0.05；标签带当前值（保留两位小数对齐步进） -->
             <div class="row">
               <span class="row-label">
-                {{ t('settings.lineHeight', { n: settings.settings.lineHeight.toFixed(2) }) }}
+                {{ t('settings.lineHeight', { n: faLineHeight.toFixed(2) }) }}
+                <span v-if="folderOn && folderEntry?.lineHeight !== undefined" class="mk-folder-override-badge">{{ t('settings.folderBadge') }}</span>
                 <SettingsHintIcon target="line-height" :open="openHint === 'line-height'" @toggle="toggleHint('line-height')" />
               </span>
               <input
                 type="range" :min="LINE_HEIGHT_MIN" :max="LINE_HEIGHT_MAX" step="0.05"
-                :value="settings.settings.lineHeight"
+                :value="faLineHeight"
                 @change="onLineHeightChange"
               />
             </div>
@@ -463,12 +524,13 @@ onBeforeUnmount(onDragEnd);
             <!-- 每行字数（排版自定义#23）：0/空 = 跟随版式档位（占位符明示），>0 按字号覆写正文列宽 -->
             <div class="row">
               <span class="row-label">
-                {{ t('settings.charsPerLine', { n: settings.settings.charsPerLine > 0 ? settings.settings.charsPerLine : t('settings.charsPerLineFollow') }) }}
+                {{ t('settings.charsPerLine', { n: faCharsPerLine > 0 ? faCharsPerLine : t('settings.charsPerLineFollow') }) }}
+                <span v-if="folderOn && folderEntry?.charsPerLine !== undefined" class="mk-folder-override-badge">{{ t('settings.folderBadge') }}</span>
                 <SettingsHintIcon target="chars-per-line" :open="openHint === 'chars-per-line'" @toggle="toggleHint('chars-per-line')" />
               </span>
               <input
                 type="number" :min="CHARS_PER_LINE_MIN" :max="CHARS_PER_LINE_MAX" step="1"
-                :value="settings.settings.charsPerLine || ''"
+                :value="faCharsPerLine || ''"
                 :placeholder="t('settings.charsPerLineFollow')"
                 @change="onCharsPerLineChange"
               />
@@ -1150,6 +1212,21 @@ onBeforeUnmount(onDragEnd);
 .switch input:checked + .track { background: var(--mk-accent); }
 .switch input:checked + .track::after { transform: translateX(16px); }
 .switch input:focus-visible + .track { outline: 2px solid var(--mk-fg-muted); outline-offset: 1px; }
+/* 未打开工作区时文件夹外观开关置灰（配下方说明行），仍可聚焦可读 */
+.switch input:disabled + .track { opacity: 0.45; }
+
+/* ---- 文件夹独立外观（功能清单#25）：行标签上的「当前文件夹专属」徽标。
+   文字取 --mk-accent（浅色主题下 accent-fg 是近白、落在弱底上不可读） ---- */
+.mk-folder-override-badge {
+  border: 1px solid var(--mk-accent);
+  background: var(--mk-accent-weak);
+  color: var(--mk-accent);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  flex: none;
+}
 
 /* ---- 链接 / 动作按钮（关于页）：ghost 风格，hover 提亮 ---- */
 .link-btn {

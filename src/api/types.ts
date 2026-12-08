@@ -277,6 +277,22 @@ export interface AppSettings {
   smartPasteHtml: boolean;
   /** 图片压缩质量（功能组5-20，1~100，后端 save 时夹紧）：jpg/webp Canvas 重编码档位 */
   imageCompressQuality?: number;
+  /** 文件夹独立外观（功能清单#25）：目录键（小写、去尾部分隔符，见
+   *  utils/folderAppearance.ts 的 normalizeFolderKey）→ 该目录的覆盖条目。
+   *  与 Rust 侧 models.rs 的 FolderAppearance 互为镜像；空键条目由后端 save 过滤。
+   *  键只存应用配置（坑9 零污染），绝不在用户笔记目录里落隐藏配置文件 */
+  folderAppearances: Record<string, FolderAppearance>;
+}
+
+/** 单个文件夹的外观覆盖（功能清单#25）：全部字段可选——未设置的字段回全局值。
+ *  与 Rust 侧 models.rs 的 FolderAppearance 逐字段镜像（serde camelCase） */
+export interface FolderAppearance {
+  fontFamily?: string;
+  fontSize?: number;
+  lineHeight?: number;
+  charsPerLine?: number;
+  readLayout?: ReadLayout;
+  previewTheme?: string;
 }
 
 /** 码猫提示话量三档（设置-码猫；与 petStore 的限流间隔一一对应） */
@@ -356,6 +372,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   rememberReadingPos: true,
   smartPasteHtml: true,
   imageCompressQuality: 85,
+  folderAppearances: {},
 };
 
 /** 单份文档的阅读位置存档（功能组3-13，坑13）：reading-pos.json 的一条 map 项。

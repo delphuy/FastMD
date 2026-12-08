@@ -1,10 +1,11 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
 use tauri::{AppHandle, Manager};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{AppSettings, FavoriteItem};
+use crate::models::{AppSettings, FavoriteItem, FolderAppearance};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -54,6 +55,16 @@ fn sanitize_favorite_files(items: Vec<FavoriteItem>) -> Vec<FavoriteItem> {
     items.into_iter().filter(|f| !f.path.trim().is_empty()).collect()
 }
 
+/// 文件夹独立外观兜底（功能清单#25）：键为空串/全空白的条目丢弃（手改
+/// settings.json 写坏、异常写入不留脏数据）。条目值原样保留、不夹紧——与
+/// 全局外观字段同口径，合法区间由前端控件保证。收成纯函数的原因同上——
+/// save 依赖 AppHandle 单测无法构造，兜底口径要能脱离 App 直接验证
+fn sanitize_folder_appearances(
+    entries: HashMap<String, FolderAppearance>,
+) -> HashMap<String, FolderAppearance> {
+    entries.into_iter().filter(|(k, _)| !k.trim().is_empty()).collect()
+}
+
 /// 行距夹进滑块同区间（1.0~3.0，功能清单#23）：手改 settings.json 写 0 或 9
 /// 会把正文挤成一条线或散成一页。收成纯函数的原因同上——save 依赖 AppHandle
 /// 单测无法构造，夹紧口径要能脱离 App 直接验证
@@ -100,6 +111,8 @@ pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     settings.preview_bar_bottom = settings.preview_bar_bottom.clamp(4.0, 2000.0);
     // 收藏文件：空路径条目丢弃（留着点开只会报错，还占收藏位）
     settings.favorite_files = sanitize_favorite_files(settings.favorite_files);
+    // 文件夹独立外观（功能清单#25）：空键条目丢弃；值不夹紧（同全局外观口径）
+    settings.folder_appearances = sanitize_folder_appearances(settings.folder_appearances);
     // 版本历史上限夹进滑块同区间（5~200）：手改 settings.json 写 0 会让每次保存都清光历史
     settings.version_history_max_per_doc = settings.version_history_max_per_doc.clamp(5, 200);
     // 图片压缩质量夹进 1~100（功能组5-20）：手改配置写 0 会让 Canvas toBlob 产出 0 质量废图
@@ -372,5 +385,96 @@ mod tests {
         assert_eq!(clamp_chars_per_line(200), 120, "超过 120 夹回 120");
         assert_eq!(clamp_chars_per_line(40), 40, "区间内原样保留");
         assert_eq!(clamp_chars_per_line(0), 0, "0 合法（跟随版式档位）");
+    }
+
+    /// 文件夹独立外观（功能清单#25）：旧 settings.json 没有该键时必须落回空 map
+    /// （升级零行为变化），容器走 serde default，无需逐条目标注
+    #[test]
+    fn missing_folder_appearances_falls_back_to_empty() {
+        let legacy: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(legacy.folder_appearances.is_empty(), "旧配置缺键时文件夹外观表为空");
+        assert!(AppSettings::default().folder_appearances.is_empty(), "出厂默认空 map");
+    }
+
+    /// folderAppearances camelCase 往返：前端写入的目录键（含反斜杠与尾部
+    /// 分隔符）与条目字段存读不变形（键名随 rename_all）
+    #[test]
+    fn folder_appearances_roundtrips_camel_case() {
+        let s: AppSettings = serde_json::from_str(
+            r#"{"folderAppearances":{"d:\\资料\\":{"fontSize":15.5,"readLayout":"wide"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.folder_appearances.len(), 1);
+        let entry = s.folder_appearances.get("d:\\资料\\").unwrap();
+        assert_eq!(entry.font_size, Some(15.5));
+        assert_eq!(entry.read_layout.as_deref(), Some("wide"));
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"folderAppearances\""));
+        assert!(json.contains("\"fontSize\":15.5"));
+    }
+
+    /// 条目字段级部分覆盖（功能清单#25）：只写 fontSize 时其余字段必须是 None
+    /// （未覆盖项由前端 effectiveAppearance 回落全局）；显式 null 与缺键同效
+    /// 落 None；空条目 {} 合法（开关刚打开、还没改任何控件的中间态）
+    #[test]
+    fn folder_appearance_option_fields_partial_roundtrip() {
+        let s: AppSettings = serde_json::from_str(
+            r#"{"folderAppearances":{"d:\\work\\":{"fontSize":15.5}}}"#,
+        )
+        .unwrap();
+        let entry = s.folder_appearances.get("d:\\work\\").unwrap();
+        assert_eq!(entry.font_size, Some(15.5));
+        assert_eq!(entry.font_family, None, "缺键字段必须是 None（未覆盖项回落全局）");
+        assert_eq!(entry.line_height, None);
+        assert_eq!(entry.chars_per_line, None);
+        assert_eq!(entry.read_layout.as_deref(), None);
+        assert_eq!(entry.preview_theme.as_deref(), None);
+
+        // 显式 null 与缺键同效（Option 反序列化语义）
+        let s2: AppSettings = serde_json::from_str(
+            r#"{"folderAppearances":{"d:\\work\\":{"fontFamily":null,"fontSize":14.0}}}"#,
+        )
+        .unwrap();
+        let entry2 = s2.folder_appearances.get("d:\\work\\").unwrap();
+        assert_eq!(entry2.font_family, None, "显式 null 必须落 None");
+        assert_eq!(entry2.font_size, Some(14.0));
+        let json = serde_json::to_string(&s2).unwrap();
+        assert!(json.contains("\"fontSize\":14.0"));
+        assert!(json.contains("\"fontFamily\":null"));
+
+        // 空条目 {} 合法：开关刚打开、还没改任何控件
+        let s3: AppSettings =
+            serde_json::from_str(r#"{"folderAppearances":{"d:\\work\\":{}}}"#).unwrap();
+        let entry3 = s3.folder_appearances.get("d:\\work\\").unwrap();
+        assert!(entry3.font_size.is_none());
+        assert!(entry3.font_family.is_none());
+
+        // 整体序列化再反序列化不丢条目
+        let json3 = serde_json::to_string(&s3).unwrap();
+        let back: AppSettings = serde_json::from_str(&json3).unwrap();
+        assert_eq!(back.folder_appearances.len(), 1);
+    }
+
+    /// 空串/全空白键的文件夹外观条目落盘兜底时丢弃，正常键原样保留
+    #[test]
+    fn sanitize_folder_appearances_drops_empty_keys() {
+        let mut entries = HashMap::new();
+        entries.insert(
+            String::new(),
+            FolderAppearance { font_size: Some(13.0), ..Default::default() },
+        );
+        entries.insert(
+            "   ".into(),
+            FolderAppearance { font_size: Some(12.0), ..Default::default() },
+        );
+        entries.insert(
+            "D:\\资料\\".into(),
+            FolderAppearance { font_size: Some(16.0), ..Default::default() },
+        );
+        let kept = sanitize_folder_appearances(entries);
+        // 3 个键：空串与全空白丢弃，仅 "D:\资料\" 保留
+        assert_eq!(kept.len(), 1, "空串与全空白键丢弃，正常键保留");
+        let entry = kept.get("D:\\资料\\").unwrap();
+        assert_eq!(entry.font_size, Some(16.0));
     }
 }

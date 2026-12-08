@@ -4,11 +4,17 @@ import { debounce } from '../utils/common';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
+  type FolderAppearance,
   type ThemeKind,
   type ThemePalette,
 } from '../api/types';
 import { useI18n } from '../i18n';
 import { resolveFontFamily } from '../utils/fontFamily';
+import {
+  effectiveAppearance,
+  getFolderAppearanceContext,
+  normalizeFolderKey,
+} from '../utils/folderAppearance';
 import { useEditorStore } from './editorStore';
 
 const persist = debounce((s: AppSettings) => {
@@ -83,7 +89,7 @@ export const useSettingsStore = defineStore('settings', {
         'themeMode' in patch ||
         'themePaletteLight' in patch ||
         'themePaletteDark' in patch;
-      if (themePatch || 'fontSize' in patch || 'fontFamily' in patch || 'lineHeight' in patch || 'charsPerLine' in patch)
+      if (themePatch || 'fontSize' in patch || 'fontFamily' in patch || 'lineHeight' in patch || 'charsPerLine' in patch || 'folderAppearances' in patch)
         this.applyTheme();
       persist(this.settings);
     },
@@ -112,20 +118,50 @@ export const useSettingsStore = defineStore('settings', {
          以及 md 内核的 :root[data-theme='dark'] 选择器全部不用改 */
       root.dataset.theme = this.themeMode;
       root.dataset.palette = this.palette;
-      root.style.setProperty('--mk-font-size', `${this.settings.fontSize}px`);
+      /* 文件夹独立外观（功能清单#25）：字号/行距/每行字数/字体不直读全局设置，
+         过 effectiveAppearance——当前文档命中最近的已配置父目录时用条目值
+         （字段级覆盖），否则回落全局。工作区根/当前文档由 Workbench 经
+         setFolderAppearanceContext 注入（settingsStore 不 import workspace/
+         tabs store，那会形成模块环，见 utils/folderAppearance 头注释）；
+         启动早期无人注入 → 全局口径，Workbench 挂载后 watch immediate 立即补刷 */
+      const ctx = getFolderAppearanceContext();
+      const eff = effectiveAppearance(this.settings, ctx.root, ctx.doc);
+      root.style.setProperty('--mk-font-size', `${eff.fontSize}px`);
       /* 排版自定义（功能清单#23）：行距直写全局变量（编辑/预览/导出宿主统一消费）；
          每行字数恒写数值——0 也写「0」，消费端由 chars-ovr 类门控（0 时类不挂、版式档位生效） */
-      root.style.setProperty('--mk-line-height', String(this.settings.lineHeight));
-      root.style.setProperty('--mk-chars-per-line', String(this.settings.charsPerLine));
+      root.style.setProperty('--mk-line-height', String(eff.lineHeight));
+      root.style.setProperty('--mk-chars-per-line', String(eff.charsPerLine));
       /* 全局字体：--mk-font-family 给界面与预览；--mk-text-font-family 只在用户真正选了
          字体时写入，编辑区/win 预览这些自带字体栈的地方用它做「有则覆盖、无则保持原样」
-         —— 默认值因此仍是各区域升级前的字体，不会因为加了这项设置就整片换脸 */
-      const font = resolveFontFamily(this.settings.fontFamily);
+         —— 默认值因此仍是各区域升级前的字体，不会因为加了这项设置就整片换脸。
+         文件夹字体走同一条判定：条目设了字体即视为「真正选了」 */
+      const font = resolveFontFamily(eff.fontFamily);
       root.style.setProperty('--mk-font-family', font.css);
       if (font.custom) root.style.setProperty('--mk-text-font-family', font.css);
       else root.style.removeProperty('--mk-text-font-family');
       /* 旧字段跟随解析结果回写：回滚到旧版本时仍能读到一个正确的 light/dark */
       if (this.settings.theme !== this.themeMode) this.settings.theme = this.themeMode;
+    },
+    /** 文件夹独立外观（功能清单#25）：把 fields 合并进当前工作区根的覆盖条目。
+        开关打开时先落空条目 {}（开 = 有条目），之后逐控件逐字段叠加 */
+    applyFolderAppearance(fields: Partial<FolderAppearance>) {
+      const root = getFolderAppearanceContext().root;
+      if (!root) return;
+      const key = normalizeFolderKey(root);
+      const map = { ...this.settings.folderAppearances };
+      map[key] = { ...(map[key] ?? {}), ...fields };
+      void this.update({ folderAppearances: map });
+    },
+    /** 关闭「应用于当前文件夹」/「重置为跟随全局」：删条目即完全恢复跟随全局
+        （字段级覆盖下没有「关了还残留隐藏值」的口径，坑9「清晰」） */
+    clearFolderAppearance() {
+      const root = getFolderAppearanceContext().root;
+      if (!root) return;
+      const key = normalizeFolderKey(root);
+      const map = { ...this.settings.folderAppearances };
+      if (!Object.prototype.hasOwnProperty.call(map, key)) return;
+      delete map[key];
+      void this.update({ folderAppearances: map });
     },
   },
 });

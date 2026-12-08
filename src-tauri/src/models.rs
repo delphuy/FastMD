@@ -137,6 +137,27 @@ pub struct FavoriteItem {
     pub alias: Option<String>,
 }
 
+/// 单个文件夹的外观覆盖（功能清单#25）：全部字段可选——未设置的字段由前端
+/// effectiveAppearance 回落全局值（字段级覆盖，不是整条覆盖）。与前端
+/// src/api/types.ts 的 FolderAppearance 逐字段镜像（serde camelCase）。
+/// 值不做后端夹紧：与全局外观字段同口径，合法区间由前端控件保证
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FolderAppearance {
+    /// CSS font-family 值（None = 未覆盖；空字符串 = 应用默认栈）
+    pub font_family: Option<String>,
+    /// 字号 px（0.5px 一档，12~24 由前端控件保证）
+    pub font_size: Option<f64>,
+    /// 行距倍数（1.0~3.0 由前端控件保证）
+    pub line_height: Option<f64>,
+    /// 每行字数（0 = 跟随版式档位，合法值；1~120 由前端控件保证）
+    pub chars_per_line: Option<u32>,
+    /// 内容版式："narrow" | "medium" | "wide" | "full"
+    pub read_layout: Option<String>,
+    /// md 预览主题（default / github / vuepress / …）
+    pub preview_theme: Option<String>,
+}
+
 /// 版本历史快照元数据（功能组3-11，坑12）：index.json 里的单条索引。
 /// id 即快照文件名主干（保存时刻的毫秒时间戳，同毫秒碰撞时 +1 递增）
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -493,6 +514,12 @@ pub struct AppSettings {
     /// 图片压缩质量（功能组5-20）：jpg/webp Canvas 重编码的 1~100 质量档，出厂 85
     #[serde(default = "default_image_compress_quality")]
     pub image_compress_quality: u32,
+    /// 文件夹独立外观（功能清单#25）：目录键（小写、去尾部路径分隔符，与前端
+    /// normalizeFolderKey 同口径）→ 外观覆盖条目。字段级覆盖：条目里未设置
+    /// 的项由前端 effectiveAppearance 回落全局值。值不做后端夹紧（与全局
+    /// 外观字段同口径）；键为空串/纯空白的条目由 settings_service::save 过滤
+    #[serde(default)]
+    pub folder_appearances: std::collections::HashMap<String, FolderAppearance>,
 }
 
 impl Default for AppSettings {
@@ -555,6 +582,7 @@ impl Default for AppSettings {
             remember_reading_pos: default_remember_reading_pos(),
             smart_paste_html: default_smart_paste_html(),
             image_compress_quality: default_image_compress_quality(),
+            folder_appearances: std::collections::HashMap::new(),
         }
     }
 }
