@@ -64,8 +64,9 @@ function isBlank(content: string): boolean {
   return /^[\t ]*$/.test(content);
 }
 
-/** 围栏开始：0-3 空格缩进 + ``` 或 ~~~（反引号串 info 不得含反引号，波浪串 info 不得含波浪，CommonMark §4.5） */
-function matchFenceOpen(content: string): { ch: '`' | '~'; len: number } | null {
+/** 围栏开始：0-3 空格缩进 + ``` 或 ~~~（反引号串 info 不得含反引号，波浪串 info 不得含波浪，CommonMark §4.5）。
+ *  导出供 MdEditorV3Engine 的粘贴编排复用（坑 6 ②级：光标在围栏内时不做富文本转换） */
+export function matchFenceOpen(content: string): { ch: '`' | '~'; len: number } | null {
   const m = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/.exec(content);
   if (!m) return null;
   const fence = m[1];
@@ -76,8 +77,8 @@ function matchFenceOpen(content: string): { ch: '`' | '~'; len: number } | null 
   return { ch, len: fence.length };
 }
 
-/** 围栏结束：0-3 空格 + 同字符围栏（长度 ≥ 开始串）+ 行尾空白 */
-function matchFenceClose(content: string, ch: '`' | '~', len: number): boolean {
+/** 围栏结束：0-3 空格 + 同字符围栏（长度 ≥ 开始串）+ 行尾空白（与 matchFenceOpen 成对导出） */
+export function matchFenceClose(content: string, ch: '`' | '~', len: number): boolean {
   const m = new RegExp(`^ {0,3}(${ch === '`' ? '`{3,}' : '~{3,'})[ \\t]*$`).exec(content);
   return !!m && m[1].length >= len;
 }

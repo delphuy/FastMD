@@ -3585,6 +3585,7 @@ watch(() => editor.mode, (m) => {
                   :focus-scope="settings.settings.focusScope"
                   :typewriter-mode="settings.settings.typewriterMode"
                   :show-line-numbers="settings.settings.showLineNumbers"
+                  :smart-paste-html="settings.settings.smartPasteHtml"
                   :scroll-sync="settings.settings.scrollSync"
                   :doc-path="mdEditorDocPath"
                   :language="settings.settings.language"

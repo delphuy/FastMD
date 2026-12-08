@@ -306,6 +306,11 @@ fn default_remember_reading_pos() -> bool {
     true
 }
 
+/// 智能粘贴 HTML 开关（功能组5-19，坑 6）：出厂开；Ctrl+Shift+V 与代码围栏内不受其影响
+fn default_smart_paste_html() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -453,6 +458,10 @@ pub struct AppSettings {
     /// 重开文档回到上次读到的地方；关掉后停止记录与恢复，已存数据保留不删
     #[serde(default = "default_remember_reading_pos")]
     pub remember_reading_pos: bool,
+    /// 智能粘贴 HTML（功能组5-19，坑 6）：开着时网页/Word/Excel 的 text/html 粘贴
+    /// 经 DOMPurify+turndown 转为 Markdown；关掉后一律按纯文本粘贴
+    #[serde(default = "default_smart_paste_html")]
+    pub smart_paste_html: bool,
 }
 
 impl Default for AppSettings {
@@ -511,6 +520,7 @@ impl Default for AppSettings {
             version_history_enabled: default_version_history_enabled(),
             version_history_max_per_doc: default_version_history_max_per_doc(),
             remember_reading_pos: default_remember_reading_pos(),
+            smart_paste_html: default_smart_paste_html(),
         }
     }
 }

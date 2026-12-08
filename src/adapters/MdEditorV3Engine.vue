@@ -29,6 +29,8 @@ import { setCmFind } from './findHighlight';
 import type { FindOptions } from '../utils/mdReplace';
 import { captureScrollRatio, captureScrollTop, restoreScrollRatio, restoreScrollTop } from './scrollRestore';
 import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable } from '../utils/mdTable';
+import { matchFenceClose, matchFenceOpen } from '../utils/mdParagraph';
+import { clipboardHtmlToMarkdown, persistPasteImages } from '../convert/htmlPasteToMd';
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
 import { setFocusMode, setFocusScope } from './cmFocusLine';
 import { setTypewriterMode } from './cmTypewriter';
@@ -73,6 +75,10 @@ const props = defineProps<{
    *  扩展本体经 mdRendererConfig 的 codeMirrorExtensions 全局注入（坑 4 单次 config），
    *  这里只写开关 + 空事务刷新；阅读态与 .mh 不消费该字段 */
   typewriterMode?: boolean;
+  /** 智能粘贴富文本（设置-编辑器，功能组5-19，坑 6）：true 时剪贴板 text/html 经
+   *  DOMPurify+turndown 转为 Markdown 插入，内联图片先落盘 ./assets/；
+   *  Ctrl+Shift+V 与代码围栏内恒走纯文本，不受此开关影响。undefined 视为开（后端默认 true） */
+  smartPasteHtml?: boolean;
   /** 分栏态编辑区↔预览区滚动同步（设置-编辑器「滚动同步」，默认开）。
    *  传 false 时内核 scrollAuto 关闭——注意内核按滚动**比例**同步，
    *  编辑区与预览区行高不同会产生百像素级累积偏差（实测约 127px） */
@@ -1213,20 +1219,97 @@ function replaceDocText(nextText: string, baseText: string): boolean {
   return true;
 }
 
-/** 粘贴拦截：剪贴板为 ≥2行×2列 的 TSV/CSV 时改写为 Markdown 表格再交默认插入 */
+// ---- 富文本粘贴统一编排（功能组5-19，坑 6 四级优先级） ----
+/** 智能转换进行中：期间再来的粘贴不接管，交原生插入（防转换竞态双插） */
+let smartPasteBusy = false;
+/** Ctrl+Shift+V 按下时间戳（ms）：粘贴事件消费后清零，约 1s 未消费自废 */
+let plainPasteArmedAt = 0;
+
+/** Ctrl+Shift+V 纯文本粘贴快捷键打标（捕获阶段先于 CM 内置 keymap 生效）：
+ *  Chromium 会剥掉该快捷键剪贴板的 text/html，个别环境若仍携带，
+ *  标记窗口内也一律强制走纯文本路径（坑 6 ②级兜底） */
+function onPastePlainShortcut(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+    plainPasteArmedAt = Date.now();
+  }
+}
+
+/** 光标是否在围栏代码块内：与 mdParagraph 同一套 CommonMark §4.5 围栏状态机，
+ *  从首行扫到光标行，开/闭未配对完即视为块内。网页复制代码带 <pre>/<span> 高亮
+ *  HTML，块内粘贴必须原样走 text/plain，不得再套 Turndown（坑 6 ②级） */
+function isCursorInsideFence(view: CmTableView): boolean {
+  const doc = view.state.doc;
+  const lineNo = doc.lineAt(view.state.selection.main.head).number;
+  let fence: { ch: '`' | '~'; len: number } | null = null;
+  for (let n = 1; n <= lineNo; n++) {
+    const text = doc.line(n).text;
+    fence = fence ? (matchFenceClose(text, fence.ch, fence.len) ? null : fence) : matchFenceOpen(text);
+  }
+  return fence !== null;
+}
+
+/** 粘贴统一编排（捕获阶段先于 CM 内置 handler），坑 6 固定优先级：
+ *  ① 剪贴板含文件（截图等）→ 放行 on-upload-img 原有落盘链路；
+ *  ② 代码围栏内 或 Ctrl+Shift+V 纯文本快捷键 → 原样粘贴（不 preventDefault、不走 TSV）；
+ *  ③ 含 text/html 且智能粘贴开 → 内联图片先落盘改写、DOMPurify+turndown 转 Markdown，
+ *     单次 dispatch 插入；转换失败/结果为空兜底纯文本，粘贴链路永不能断；
+ *  ④ 仅纯文本且为 ≥2行×2列 TSV/CSV → 改写为 Markdown 表格再交默认插入（现状保留） */
 function onPasteTable(event: ClipboardEvent): void {
   // 仅接管编辑窗格内的粘贴（监听挂在常驻根节点，需自行收窄，防误接管输入框/对话框）
   if (!(event.target as HTMLElement | null)?.closest('.cm-editor')) return;
   const data = event.clipboardData;
-  if (!data || data.files.length > 0) return; // 图片粘贴走 on-upload-img
-  const raw = data.getData('text/plain');
+  if (!data || data.files.length > 0) return; // ① 图片粘贴走 on-upload-img
+  const plain = data.getData('text/plain');
+  const html = data.getData('text/html');
+  const view = getTableView();
+  const plainShortcut = Date.now() - plainPasteArmedAt < 1000;
+  if (plainShortcut) plainPasteArmedAt = 0; // 消费即清零：窗口内随后的普通粘贴不受牵连
+  if (plainShortcut || (view !== null && isCursorInsideFence(view))) return; // ② 原样粘贴
+  if (html && view !== null && props.smartPasteHtml !== false && !smartPasteBusy) {
+    // ③ preventDefault/stopPropagation 必须同步做（事件出栈后失效），
+    //    选中区间同步快照后异步插入（动态 import 首次有加载延迟）
+    const from = view.state.selection.main.from;
+    const to = view.state.selection.main.to;
+    smartPasteBusy = true;
+    event.preventDefault();
+    event.stopPropagation();
+    void (async () => {
+      try {
+        const persisted = await persistPasteImages(html, props.docPath);
+        if (persisted.keptInline > 0) emit('toast', t('editor.paste.imgNotSaved'));
+        const md = (await clipboardHtmlToMarkdown(persisted.html)) || plain;
+        if (!md) return;
+        view.dispatch({
+          changes: { from, to, insert: md },
+          selection: { anchor: from + md.length },
+          scrollIntoView: true,
+        });
+      } catch {
+        // 转换失败兜底：回退纯文本插入 + 轻提示；视图若已销毁则静默放弃
+        emit('toast', t('editor.paste.convertFailed'));
+        try {
+          if (plain) {
+            view.dispatch({
+              changes: { from, to, insert: plain },
+              selection: { anchor: from + plain.length },
+              scrollIntoView: true,
+            });
+          }
+        } catch { /* 标签已关闭/视图已销毁 */ }
+      } finally {
+        smartPasteBusy = false;
+      }
+    })();
+    return;
+  }
+  // ④ 仅纯文本：原有 TSV → 表格改写链路（保持现状）
+  const raw = plain;
   if (!raw) return;
   const md = tsvToTable(raw);
   if (!md) return;
   // paste 事件内可读可写；preventDefault 使 CM 不插入，随后内置 handler 读到的即改写值
   event.preventDefault();
   data.setData('text/plain', md);
-  const view = getTableView();
   if (view) {
     const sel = view.state.selection.main;
     view.dispatch({
@@ -2108,6 +2191,8 @@ onMounted(() => {
   // 表格粘贴转换 + 编辑区右键：绑在常驻根节点的捕获阶段，先于 CM 内置 handler；
   // 不用内核 domEventHandlers：一次性注册会因 CM 视图未就绪静默失效，见 onEditorContext 注释
   rootRef.value?.addEventListener('paste', onPasteTable, true);
+  // Ctrl+Shift+V 纯文本粘贴打标（坑 6 ②级）：捕获阶段标记，onPasteTable 内消费
+  rootRef.value?.addEventListener('keydown', onPastePlainShortcut, true);
   rootRef.value?.addEventListener('contextmenu', onEditorContext, true);
   // 段落源码浮窗：捕获阶段委托（阅读态 / 分栏预览块 hover 约 200ms 计时）
   rootRef.value?.addEventListener('pointerover', onParaHoverOver, true);
@@ -2143,6 +2228,7 @@ onBeforeUnmount(() => {
   rootRef.value?.removeEventListener('load', onAssetLoad, true);
   rootRef.value?.removeEventListener('click', onAnchorClick, true);
   rootRef.value?.removeEventListener('paste', onPasteTable, true);
+  rootRef.value?.removeEventListener('keydown', onPastePlainShortcut, true);
   rootRef.value?.removeEventListener('contextmenu', onEditorContext, true);
   rootRef.value?.removeEventListener('pointerover', onParaHoverOver, true);
   rootRef.value?.removeEventListener('pointerout', onParaHoverOut, true);

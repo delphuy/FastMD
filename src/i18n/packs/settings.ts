@@ -103,6 +103,9 @@ export default {
         '光标所在行始终保持在编辑区视口垂直居中，打字时内容自然上滚；文档末尾靠底部留白让末行也能居中。仅 Markdown 与代码编辑区生效，Markhtml（.mh）与阅读态不受影响。',
       showLineNumbers: '显示行号',
       showLineNumbersHint: 'Markdown 编辑窗格左侧显示一列行号（代码/HTML 标签本就自带）',
+      smartPasteHtml: '智能粘贴富文本',
+      smartPasteHtmlHint:
+        '从网页、Word、Excel 复制的内容自动转为整洁 Markdown 插入（表格、删除线、任务列表、链接），内嵌图片落盘到 ./assets/；Ctrl+Shift+V 或在代码块内粘贴仍按纯文本原样插入',
       editorEngine: '编辑内核（新建文件默认格式）',
       editorEngineHint: '选 Markhtml 后新建 .mh 文件（所见即所得）；不影响已打开的文档',
       engineMarkdown: 'Markdown（.md）',
@@ -303,6 +306,9 @@ export default {
         'Keep the caret line vertically centered in the editor viewport so text scrolls up as you type; bottom padding lets the last line reach the center too. Markdown and code editors only; Markhtml (.mh) and reading view are unaffected.',
       showLineNumbers: 'Line numbers',
       showLineNumbersHint: 'Show a line-number column in the Markdown editor (code / HTML tabs already have one)',
+      smartPasteHtml: 'Smart rich-text paste',
+      smartPasteHtmlHint:
+        'Convert pasted rich text from the web, Word, or Excel into clean Markdown (tables, strikethrough, task lists, links); inline images are saved to ./assets/. Ctrl+Shift+V or pasting inside a code fence always inserts plain text.',
       editorEngine: 'Editor kernel (default for new files)',
       editorEngineHint: 'Markhtml creates .mh files (WYSIWYG); existing documents are not affected',
       engineMarkdown: 'Markdown (.md)',

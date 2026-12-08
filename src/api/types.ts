@@ -264,6 +264,9 @@ export interface AppSettings {
   /** 阅读位置记忆（功能组3-13，坑13）：重开文档回到上次读到的位置（按滚动比例还原，
    *  窗口大小、字号变了也能对位）。关掉后停止记录与恢复，已存的位置数据保留 */
   rememberReadingPos: boolean;
+  /** 智能粘贴 HTML（功能组5-19，坑 6）：开着时剪贴板 text/html 经 DOMPurify+turndown
+   *  转为 Markdown 插入；Ctrl+Shift+V 与代码围栏内恒走纯文本不受此开关影响 */
+  smartPasteHtml: boolean;
 }
 
 /** 码猫提示话量三档（设置-码猫；与 petStore 的限流间隔一一对应） */
@@ -339,6 +342,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   versionHistoryEnabled: true,
   versionHistoryMaxPerDoc: 30,
   rememberReadingPos: true,
+  smartPasteHtml: true,
 };
 
 /** 单份文档的阅读位置存档（功能组3-13，坑13）：reading-pos.json 的一条 map 项。

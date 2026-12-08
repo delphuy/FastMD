@@ -22,6 +22,11 @@ export default {
         copied: '已复制',
         jumpEdit: '跳到该段编辑',
       },
+      // 富文本粘贴转换（功能组5-19）
+      paste: {
+        convertFailed: '富文本转换失败，已按纯文本插入',
+        imgNotSaved: '粘贴的图片未能保存为文件，已内联保留（保存文档后重新粘贴可落盘）',
+      },
     },
   },
   en: {
@@ -36,6 +41,10 @@ export default {
         copySource: 'Copy source',
         copied: 'Copied',
         jumpEdit: 'Jump to edit this paragraph',
+      },
+      paste: {
+        convertFailed: 'Rich text conversion failed; inserted as plain text',
+        imgNotSaved: 'Pasted images could not be saved as files and were kept inline; save the document and paste again to persist them',
       },
     },
   },

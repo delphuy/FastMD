@@ -239,6 +239,23 @@ mod tests {
         assert!(json.contains("\"typewriterMode\":true"));
     }
 
+    /// 智能粘贴 HTML：旧 settings.json 没有该键时必须回退「开」（升级零行为变化，坑 6）
+    #[test]
+    fn missing_smart_paste_html_falls_back_to_true() {
+        let legacy: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(legacy.smart_paste_html, "旧配置缺键时智能粘贴默认开启");
+        assert!(AppSettings::default().smart_paste_html, "出厂默认开启");
+    }
+
+    /// smartPasteHtml camelCase 往返：前端写 false 存读不变形（键名随 rename_all）
+    #[test]
+    fn smart_paste_html_roundtrips_camel_case() {
+        let s: AppSettings = serde_json::from_str(r#"{"smartPasteHtml":false}"#).unwrap();
+        assert!(!s.smart_paste_html);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"smartPasteHtml\":false"));
+    }
+
     /// 收藏文件：旧 settings.json 没有该键时必须落回空列表（升级零行为变化），
     /// Vec 走容器级 serde default，无需逐字段标注
     #[test]
