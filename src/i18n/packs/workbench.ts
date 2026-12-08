@@ -275,6 +275,10 @@ export default {
         noSource: '请先打开一个 Word 文档',
         notDocx: '所选文件不是 Word 文档（.docx）',
       },
+      /** Word 导入增量入口（功能组4-14）：docx 预览栏一键转 Markdown 的轻提示 */
+      wordImport: {
+        importing: '正在把 Word 文档转为 Markdown…',
+      },
     },
   },
   en: {
@@ -548,6 +552,10 @@ export default {
         convertingBusy: 'Conversion in progress, please wait',
         noSource: 'Open a Word document first',
         notDocx: 'The selected file is not a Word document (.docx)',
+      },
+      /** Word 导入增量入口（功能组4-14）：docx 预览栏一键转 Markdown 的轻提示 */
+      wordImport: {
+        importing: 'Converting the Word document to Markdown…',
       },
     },
   },

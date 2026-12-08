@@ -5,6 +5,7 @@
  */
 import { onMounted, ref, watch } from 'vue';
 import { renderAsync } from 'docx-preview';
+import { FileText } from '@lucide/vue';
 
 import { readPreviewBytes, tooLargeToPreview } from './PreviewAssets';
 import OpenSystemBtn from './OpenSystemBtn.vue';
@@ -13,6 +14,10 @@ import { useI18n } from '../../i18n';
 const props = defineProps<{ path: string }>();
 
 const { t } = useI18n();
+
+/** 「转为 Markdown 编辑」（功能组4-14）：预览组件只读定位，不 import store、不调 IPC，
+ *  点击仅把 path 上抛宿主（Workbench.importDocxAsMd），由转换弹窗管线接管 */
+const emit = defineEmits<{ (e: 'import-as-md', path: string): void }>();
 
 const bodyRef = ref<HTMLElement | null>(null);
 const state = ref<'loading' | 'ok' | 'error'>('loading');
@@ -56,7 +61,18 @@ watch(() => props.path, load);
 
 <template>
   <div class="docx-pane">
-    <OpenSystemBtn :path="path" />
+    <!-- 右上角动作组：继承原 OpenSystemBtn 的浮点位；预览只上抛事件，转换由宿主编排 -->
+    <div class="pv-actions">
+      <button
+        class="pv-edit-as-md"
+        :title="t('preview.editAsMd')"
+        @click="emit('import-as-md', path)"
+      >
+        <FileText :size="14" />
+        <span>{{ t('preview.editAsMd') }}</span>
+      </button>
+      <OpenSystemBtn :path="path" inline />
+    </div>
     <div v-if="state === 'loading'" class="pv-hint">{{ t('preview.parsingDocx') }}</div>
     <div v-else-if="state === 'error'" class="pv-error">
       <p>{{ t('preview.loadFail', { msg: errMsg }) }}</p>
@@ -72,6 +88,36 @@ watch(() => props.path, load);
   height: 100%;
   overflow: hidden;
   background: var(--mk-bg);
+}
+/* 右上角动作组（功能组4-14）：承接原 OpenSystemBtn 的浮点位，
+   OpenSystemBtn 转 inline 入组与「转为 Markdown 编辑」并列 */
+.pv-actions {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  gap: 6px;
+}
+/* 视觉与 OpenSystemBtn 同规格（边框/底色/圆角/内距/字号逐一一致） */
+.pv-edit-as-md {
+  flex: none;
+  white-space: nowrap; /* 窄面板里被 flex 压到 min-content 时，中文会逐字竖排成一列 */
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  appearance: none;
+  border: 1px solid var(--mk-border);
+  background: var(--mk-panel);
+  color: var(--mk-fg-soft);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pv-edit-as-md:hover {
+  border-color: var(--mk-accent);
+  color: var(--mk-accent);
 }
 /* 滚动区独立成层：右上角"系统打开"按钮不随内容滚走 */
 .docx-scroll {

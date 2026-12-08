@@ -2044,8 +2044,10 @@ async function doExportLongImage() {
 
 /** Word 反转入口（R3/R4）：直接打开转换操作页。
  *  弹窗内拖入/选择文件开始转换；激活标签为 docx 预览时由 source-path 预设直转。
+ *  sourcePath 仅由 docx 预览栏「转为 Markdown 编辑」（importDocxAsMd）携带；
+ *  菜单入口（openWordConvert）恒不预设，回落 activeTag 推断（既有行为）。
  *  并发守卫（V3）：转换进行中忽略二次触发并 toast */
-const wordConvert = ref<{ visible: boolean; target: 'md' | 'mh' }>({
+const wordConvert = ref<{ visible: boolean; target: 'md' | 'mh'; sourcePath?: string }>({
   visible: false,
   target: 'md',
 });
@@ -2054,7 +2056,19 @@ function openWordConvert(target: 'md' | 'mh') {
     editor.showToast(t('workbench.wordConvert.convertingBusy'), 'info');
     return;
   }
-  wordConvert.value = { visible: true, target };
+  // 显式清空预设源：防上次 importDocxAsMd 残留的 sourcePath 污染本次菜单入口
+  wordConvert.value = { visible: true, target, sourcePath: undefined };
+}
+
+/** docx 预览栏「转为 Markdown 编辑」（功能组4-14）：预设源路径直转唤起弹窗，
+ *  并发守卫与 openWordConvert 一致（V3：转换进行中忽略二次触发并 toast） */
+function importDocxAsMd(path: string) {
+  if (wordConvert.value.visible) {
+    editor.showToast(t('workbench.wordConvert.convertingBusy'), 'info');
+    return;
+  }
+  wordConvert.value = { visible: true, target: 'md', sourcePath: path };
+  editor.showToast(t('workbench.wordImport.importing'), 'info');
 }
 
 async function doPrintPdf() {
@@ -3374,7 +3388,7 @@ watch(() => editor.mode, (m) => {
               <!-- 预览类标签（docx/xlsx/图片/pdf）：只读预览，不进编辑器。
                    :key=path|reloadSeq：左右键换文件时按新路径重挂；右键「刷新」bump 后重挂，
                    两条路都让旧的在途加载随卸载作废，避免串图/串页 -->
-              <DocxPreview v-if="tabs.activeTab.kind === 'docx'" :key="(tabs.activeTab.path ?? '') + '|' + (tabs.activeTab.reloadSeq ?? 0)" :path="tabs.activeTab.path ?? ''" />
+              <DocxPreview v-if="tabs.activeTab.kind === 'docx'" :key="(tabs.activeTab.path ?? '') + '|' + (tabs.activeTab.reloadSeq ?? 0)" :path="tabs.activeTab.path ?? ''" @import-as-md="importDocxAsMd" />
               <SheetPreview v-else-if="tabs.activeTab.kind === 'xlsx'" :key="(tabs.activeTab.path ?? '') + '|' + (tabs.activeTab.reloadSeq ?? 0)" :path="tabs.activeTab.path ?? ''" />
               <ImagePreview v-else-if="tabs.activeTab.kind === 'image'" :key="(tabs.activeTab.path ?? '') + '|' + (tabs.activeTab.reloadSeq ?? 0)" :path="tabs.activeTab.path ?? ''" @editor-context="onEditorContext" />
               <PdfPreview v-else-if="tabs.activeTab.kind === 'pdf'" :key="(tabs.activeTab.path ?? '') + '|' + (tabs.activeTab.reloadSeq ?? 0)" :path="tabs.activeTab.path ?? ''" />
@@ -3576,11 +3590,12 @@ watch(() => editor.mode, (m) => {
     <!-- 标签页搜索弹窗（功能组2-9）：v-if + visible 双绑（WordConvertDialog 同款挂载惯例） -->
     <TabSearchModal v-if="showTabSearch" :visible="showTabSearch" @close="showTabSearch = false" />
 
-    <!-- Word 反转「转换操作页面」（R3/R4，§9.2） -->
+    <!-- Word 反转「转换操作页面」（R3/R4，§9.2）：sourcePath 预设优先（预览栏一键转入，
+         功能组4-14），为空回落 activeTab 推断（菜单入口既有行为） -->
     <WordConvertDialog
       v-if="wordConvert.visible"
       :visible="wordConvert.visible"
-      :source-path="tabs.activeTab?.kind === 'docx' ? (tabs.activeTab.path ?? '') : ''"
+      :source-path="wordConvert.sourcePath || (tabs.activeTab?.kind === 'docx' ? (tabs.activeTab.path ?? '') : '')"
       :target="wordConvert.target"
       @close="wordConvert.visible = false"
     />
