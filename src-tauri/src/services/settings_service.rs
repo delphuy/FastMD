@@ -89,6 +89,8 @@ pub fn save(app: &AppHandle, settings: &AppSettings) -> AppResult<()> {
     settings.favorite_files = sanitize_favorite_files(settings.favorite_files);
     // 版本历史上限夹进滑块同区间（5~200）：手改 settings.json 写 0 会让每次保存都清光历史
     settings.version_history_max_per_doc = settings.version_history_max_per_doc.clamp(5, 200);
+    // 图片压缩质量夹进 1~100（功能组5-20）：手改配置写 0 会让 Canvas toBlob 产出 0 质量废图
+    settings.image_compress_quality = settings.image_compress_quality.clamp(1, 100);
     let json = serde_json::to_vec_pretty(&settings)
         .map_err(|e| AppError::Internal(format!("设置序列化失败: {e}")))?;
     crate::services::fs_service::write_atomic(&path, &json)?;
@@ -115,6 +117,21 @@ mod tests {
         assert!(s.recent_files.is_empty());
         assert!(s.version_history_enabled, "版本历史出厂默认开启");
         assert_eq!(s.version_history_max_per_doc, 30, "每文档版本上限出厂默认 30");
+        assert_eq!(s.image_compress_quality, 85, "图片压缩质量出厂默认 85");
+    }
+
+    /// 图片压缩质量（功能组5-20）：老配置没有该键落出厂 85；
+    /// 新配置 camelCase 存取；夹紧口径 1~100 由 save() 统一执行（依赖 AppHandle，与既有约定一致不在单测覆盖）
+    #[test]
+    fn image_compress_quality_roundtrip_camel_case() {
+        let s: AppSettings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(s.image_compress_quality, 85, "老配置无该键必须落默认 85");
+
+        let s: AppSettings =
+            serde_json::from_str(r#"{"imageCompressQuality":60}"#).unwrap();
+        assert_eq!(s.image_compress_quality, 60);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"imageCompressQuality\":60"));
     }
 
     /// 老配置文件（升级前写的）没有 version_history_* 键：必须落到出厂默认，

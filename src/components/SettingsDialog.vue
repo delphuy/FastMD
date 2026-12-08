@@ -289,7 +289,7 @@ const active = ref<SectionId>(props.section ?? 'appearance');
 /** 设置页副描述默认收起：点标题旁的信息图标展开，再点收起（全局同时只开一条） */
 type HintKey =
   | 'switch' | 'dialog' | 'shortcuts' | 'back-top'
-  | 'engine' | 'auto-save' | 'version-history' | 'reading-pos' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'typewriter' | 'line-numbers' | 'smart-paste'
+  | 'engine' | 'auto-save' | 'version-history' | 'reading-pos' | 'scroll-sync' | 'toolbar' | 'focus' | 'focus-scope' | 'typewriter' | 'line-numbers' | 'smart-paste' | 'img-quality'
   | 'font-family' | 'font-size' | 'export-font' | 'export-image'
   | 'theme-palette' | 'preview-theme' | 'read-layout' | 'outline' | 'welcome'
   | 'file-tree-meta' | 'tree-width' | 'pet'
@@ -696,6 +696,18 @@ onBeforeUnmount(onDragEnd);
               </label>
             </div>
             <div v-if="openHint === 'smart-paste'" id="hint-smart-paste" class="sec-note">{{ t('settings.smartPasteHtmlHint') }}</div>
+            <div class="row">
+              <span class="row-label">
+                {{ t('settings.imageCompressQuality', { n: settings.settings.imageCompressQuality ?? 85 }) }}
+                <SettingsHintIcon target="img-quality" :open="openHint === 'img-quality'" @toggle="toggleHint('img-quality')" />
+              </span>
+              <input
+                type="range" min="1" max="100" step="5"
+                :value="settings.settings.imageCompressQuality ?? 85"
+                @change="patch({ imageCompressQuality: Number(($event.target as HTMLInputElement).value) })"
+              />
+            </div>
+            <div v-if="openHint === 'img-quality'" id="hint-img-quality" class="sec-note">{{ t('settings.imageCompressQualityHint') }}</div>
           </template>
 
           <!-- 导出（D2：Word 正文字体基线） -->

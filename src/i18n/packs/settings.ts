@@ -106,6 +106,9 @@ export default {
       smartPasteHtml: '智能粘贴富文本',
       smartPasteHtmlHint:
         '从网页、Word、Excel 复制的内容自动转为整洁 Markdown 插入（表格、删除线、任务列表、链接），内嵌图片落盘到 ./assets/；Ctrl+Shift+V 或在代码块内粘贴仍按纯文本原样插入',
+      imageCompressQuality: '图片压缩质量（{n}）',
+      imageCompressQualityHint:
+        '灯箱与独立图片标签页里压缩图片时的质量档（1~100，默认 85）：jpg 按原格式原地覆盖、webp 同理；png/bmp 有损转存为 ./assets/ 下 webp 新档并更新正文引用；gif 与 svg 不压缩（动画与矢量重编码即劣化）。',
       editorEngine: '编辑内核（新建文件默认格式）',
       editorEngineHint: '选 Markhtml 后新建 .mh 文件（所见即所得）；不影响已打开的文档',
       engineMarkdown: 'Markdown（.md）',
@@ -309,6 +312,9 @@ export default {
       smartPasteHtml: 'Smart rich-text paste',
       smartPasteHtmlHint:
         'Convert pasted rich text from the web, Word, or Excel into clean Markdown (tables, strikethrough, task lists, links); inline images are saved to ./assets/. Ctrl+Shift+V or pasting inside a code fence always inserts plain text.',
+      imageCompressQuality: 'Image compress quality ({n})',
+      imageCompressQualityHint:
+        'Quality level (1-100, default 85) used when compressing images in the lightbox and image tab: jpg files are re-encoded in place as jpeg and webp likewise; png/bmp are re-saved as new webp files under ./assets/ with the reference updated; gif and svg are never re-encoded (animation/vector loss).',
       editorEngine: 'Editor kernel (default for new files)',
       editorEngineHint: 'Markhtml creates .mh files (WYSIWYG); existing documents are not affected',
       engineMarkdown: 'Markdown (.md)',

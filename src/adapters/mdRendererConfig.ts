@@ -363,6 +363,8 @@ function sanitizeMixedHtml(html: string): string {
       if (node.nodeName !== 'IMG') return;
       const src = node.getAttribute('src');
       if (!src) return;
+      // 功能组5-20：原生 HTML img 同样保留原始 src（DOMPurify 默认放行 data-* 属性）
+      node.setAttribute('data-raw-src', src);
       const url = toAssetUrl(src);
       if (url !== src) node.setAttribute('src', url);
     });
@@ -482,6 +484,9 @@ export function setupMdRenderer(): void {
         const token = tokens[idx];
         const src = token.attrGet('src');
         if (src) {
+          // 功能组5-20：把改写前的原始 src 留在 data-raw-src 上，
+          // 灯箱/替换操作按它回溯 Markdown 源里的真实引用（asset:// 无法还原）
+          token.attrSet('data-raw-src', src);
           const url = toAssetUrl(src);
           if (url !== src) token.attrSet('src', url);
         }

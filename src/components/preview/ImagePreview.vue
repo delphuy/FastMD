@@ -6,6 +6,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
+import { Minimize2 } from '@lucide/vue';
 import { convertFileSrc } from '@tauri-apps/api/core';
 
 import OpenSystemBtn from './OpenSystemBtn.vue';
@@ -13,7 +14,14 @@ import PreviewZoomBar from './PreviewZoomBar.vue';
 import { clampZoom, stepZoom } from './zoomRange';
 import type { EditorCtxPayload } from '../../adapters/IMarkdownEngine';
 import { useEditorStore } from '../../stores/editorStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useI18n } from '../../i18n';
+import {
+  classifyLocalPath,
+  compressImageAction,
+  planCompressRoute,
+  type ImageFailReason,
+} from '../../utils/mdImageOps';
 
 const props = defineProps<{ path: string }>();
 /** 面板内右键 → 上层弹应用菜单（刷新 / 全屏 / 预览工具条三档）。
@@ -26,6 +34,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const editor = useEditorStore();
+const settings = useSettingsStore();
 
 const zoom = ref(100);
 /** 适应窗口（默认）：整块面板铺满；关掉后按「自然尺寸 × zoom%」出宽，100% = 1:1 */
@@ -34,6 +43,73 @@ const loaded = ref(false);
 const failed = ref(false);
 
 const src = computed(() => convertFileSrc(props.path));
+
+// ---------- 压缩（功能组5-20 独立标签页扩展）：仅原地覆盖路线 ----------
+/** 压缩成功后的新内容地址（object URL）；换代/换文件/卸载时回收，防 WebView 句柄泄漏 */
+const shownSrc = ref<string | null>(null);
+let objUrl: string | null = null;
+const compressBusy = ref(false);
+
+/** ImageFailReason → image.fail.* 词条键（连字符码转驼峰，与灯箱同一映射口径） */
+const FAIL_KEY: Record<ImageFailReason, string> = {
+  remote: 'remote',
+  noDoc: 'noDoc',
+  badDataUri: 'badDataUri',
+  badExt: 'badExt',
+  notFound: 'notFound',
+  alreadyEmbedded: 'alreadyEmbedded',
+  alreadyLocal: 'alreadyLocal',
+  'unsupported-gif': 'unsupportedGif',
+  'unsupported-svg': 'unsupportedSvg',
+  cancelled: 'cancelled',
+  failed: 'failed',
+};
+function failText(reason: ImageFailReason, detail?: string): string {
+  const key = `image.fail.${FAIL_KEY[reason]}`;
+  return detail ? t(key, { detail }) : t(key);
+}
+
+/** 独立标签页没有文档上下文（docPath=null）：只放行 jpg/jpeg/webp 的原地覆盖路线；
+ *  png/bmp 转存 webp 需要正文引用同步改写（resave），此处没有正文可改——按 noDoc 提示；
+ *  gif/svg 按容器格式裁决不压缩。 */
+const compressRoute = computed(() => planCompressRoute(classifyLocalPath(props.path), null));
+const compressTitle = computed(() =>
+  compressRoute.value.supported ? t('image.tab.compress') : failText(compressRoute.value.reason ?? 'failed'),
+);
+
+async function onCompress(): Promise<void> {
+  const route = compressRoute.value;
+  if (!route.supported) {
+    editor.showToast(failText(route.reason ?? 'failed'), 'error');
+    return;
+  }
+  if (compressBusy.value) return;
+  compressBusy.value = true;
+  try {
+    const out = await compressImageAction({
+      rawSrc: props.path,
+      displayUrl: shownSrc.value ?? src.value,
+      docPath: null,
+      line: -1,
+      quality: settings.settings.imageCompressQuality ?? 85,
+      replaceSrc: () => false, // 无正文可改写；resave 路线在上面已被 noDoc 拦下，不会走到这
+      pickImage: async () => null,
+    });
+    if (out.ok) {
+      if (out.display) {
+        if (objUrl && objUrl !== out.display) URL.revokeObjectURL(objUrl);
+        objUrl = out.display.startsWith('blob:') ? out.display : null;
+        shownSrc.value = out.display;
+        failed.value = false;
+      }
+      editor.showToast(t('image.done.compressed'), 'success');
+    } else {
+      editor.showToast(failText(out.reason, out.detail), 'error');
+    }
+  } finally {
+    compressBusy.value = false;
+  }
+}
 
 /** 非适应态的拖拽位移（px），以「居中」为零点。
  *  放大超过画布：两轴各能挪到图边贴画布边，四周全看得到，且不出滚动条；
@@ -50,6 +126,9 @@ function resetImage() {
   zoom.value = 100;
   panX.value = 0;
   panY.value = 0;
+  if (objUrl) URL.revokeObjectURL(objUrl); // 压缩产物随旧文件一起作废
+  objUrl = null;
+  shownSrc.value = null;
 }
 
 watch(() => props.path, resetImage);
@@ -151,6 +230,8 @@ onBeforeUnmount(() => {
   stopPan();
   ro?.disconnect();
   ro = null;
+  if (objUrl) URL.revokeObjectURL(objUrl);
+  objUrl = null;
 });
 
 // 缩放后图片盒尺寸要等下一帧才生效，夹取放 nextTick；回适应窗口时位移清零
@@ -233,6 +314,14 @@ function onCtx(e: MouseEvent): void {
 <template>
   <div class="img-pane mk-zoom-pane" @contextmenu="onCtx">
     <PreviewZoomBar v-model:zoom="zoom" v-model:fit="fitMode" show-fit>
+      <button
+        class="cp-btn"
+        :class="{ off: !compressRoute.supported, busy: compressBusy }"
+        :title="compressTitle"
+        @click="onCompress"
+      >
+        <Minimize2 :size="14" />
+      </button>
       <OpenSystemBtn :path="path" inline />
     </PreviewZoomBar>
     <div
@@ -247,7 +336,7 @@ function onCtx(e: MouseEvent): void {
       <img
         ref="imgRef"
         v-show="loaded"
-        :src="src"
+        :src="shownSrc ?? src"
         :class="fitMode ? 'fit' : 'zoomed'"
         :style="imgStyle"
         alt=""
@@ -313,5 +402,33 @@ function onCtx(e: MouseEvent): void {
 }
 .pv-error {
   color: var(--mk-danger);
+}
+/* 压缩按钮（工具栏插槽内）：与 OpenSystemBtn 的 inline 形态同一套观感；
+   .off 只是视觉弱化——保持可点，点了弹不可压的原因（置灰 + toast 双满足） */
+.cp-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  appearance: none;
+  border: 1px solid var(--mk-border);
+  background: var(--mk-panel);
+  color: var(--mk-fg-soft);
+  border-radius: 6px;
+  padding: 0;
+  cursor: pointer;
+}
+.cp-btn:hover {
+  border-color: var(--mk-accent);
+  color: var(--mk-accent);
+}
+.cp-btn.off {
+  opacity: 0.45;
+}
+.cp-btn.busy {
+  opacity: 0.6;
+  cursor: wait;
 }
 </style>

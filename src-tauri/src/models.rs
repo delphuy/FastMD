@@ -311,6 +311,12 @@ fn default_smart_paste_html() -> bool {
     true
 }
 
+/// 图片压缩质量（功能组5-20 图片增强）：1~100，前端 Canvas 重编码 jpg/webp 时用；
+/// 非法值（0/越界）由 settings_service::save 夹回 1~100
+fn default_image_compress_quality() -> u32 {
+    85
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -462,6 +468,9 @@ pub struct AppSettings {
     /// 经 DOMPurify+turndown 转为 Markdown；关掉后一律按纯文本粘贴
     #[serde(default = "default_smart_paste_html")]
     pub smart_paste_html: bool,
+    /// 图片压缩质量（功能组5-20）：jpg/webp Canvas 重编码的 1~100 质量档，出厂 85
+    #[serde(default = "default_image_compress_quality")]
+    pub image_compress_quality: u32,
 }
 
 impl Default for AppSettings {
@@ -521,6 +530,7 @@ impl Default for AppSettings {
             version_history_max_per_doc: default_version_history_max_per_doc(),
             remember_reading_pos: default_remember_reading_pos(),
             smart_paste_html: default_smart_paste_html(),
+            image_compress_quality: default_image_compress_quality(),
         }
     }
 }

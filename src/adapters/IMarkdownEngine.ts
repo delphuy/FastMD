@@ -155,6 +155,12 @@ export interface MarkdownEngineHandle {
   foldAllHeadings?(level?: number): void;
   /** 展开全部标题折叠（CM 折叠区间与阅读态 DOM 隐藏态一并清空）。 */
   unfoldAllHeadings?(): void;
+  /** 替换图片引用（功能组5-20）：把正文 Markdown 里 oldSrc 的图片改为 newSrc。
+   *  lineOrIndex = 预览块 data-line（1 起，优先在该行内匹配防串改），-1 或该行
+   *  未命中时全文逐行查找；仅改写 `![...](src)` 的 src 段，alt/title 原样保留。
+   *  编辑/分屏态单次 CM6 dispatch（联动脏标记与自动保存），阅读态无 CM 实例时
+   *  直接改写 modelValue 单向上报；未找到匹配返回 false。仅 Markdown 引擎实现。 */
+  replaceImageSrc?(lineOrIndex: number, oldSrc: string, newSrc: string): boolean;
 }
 
 /** 段落源码浮窗载荷：引擎在渲染区（阅读态 / 分栏预览）捕获段落 hover（约 200ms 延时）后

@@ -3,7 +3,18 @@
  * ★ 编辑器内核适配层唯一实现文件（业务代码禁止直接 import md-editor-v3）。
  * 对外契约见 IMarkdownEngine.ts 注释；内核更换时仅改本文件。
  */
-import { computed, defineComponent, Fragment, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  defineComponent,
+  Fragment,
+  h,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { MdEditor, MdPreview, type ToolbarNames } from 'md-editor-v3';
 import { Columns2 } from '@lucide/vue';
 // CM6 视图层：仅用 EditorView.scrollIntoView effect（纯数据 effect，跨实例安全，
@@ -51,6 +62,10 @@ import { createReadFocus } from '../utils/readFocusBlock';
 import { smoothScrollTop } from '../utils/smoothScroll';
 import { useI18n } from '../i18n';
 import BackTop from '../components/preview/BackTop.vue';
+import { planImageSrcReplace } from '../utils/mdImageOps';
+
+// 图片灯箱（功能组5-20）：异步加载，首屏主 chunk 不背这份交互层（D4 原则）
+const ImageLightbox = defineAsyncComponent(() => import('../components/ImageLightbox.vue'));
 
 const props = defineProps<{
   modelValue: string;
@@ -1746,6 +1761,7 @@ defineExpose({
   activeHeadingIndex,
   foldAllHeadings,
   unfoldAllHeadings,
+  replaceImageSrc,
 });
 
 // ---- 光标跟踪（状态栏 L:C）：监听原生 selectionchange，经 rAF 节流后从 CM6 state 读取 ----
@@ -2155,6 +2171,52 @@ function onAnchorClick(e: MouseEvent) {
   emit('toast', t('engine.noJumpLink', { href }));
 }
 
+// ---- 图片灯箱（功能组5-20：查看 / 缩放 / 替换 / 压缩 / 本地⇄Base64） ----
+/** 灯箱打开态：rawSrc = 引用原文（data-raw-src 优先），displayUrl = 渲染地址，
+ *  line = 所在块 data-line（1 起，与 planImageSrcReplace 行号口径一致） */
+const lightbox = ref<{ rawSrc: string; displayUrl: string; line: number } | null>(null);
+
+/** 预览图片点击 → 灯箱。同根捕获委托，注册在 onAnchorClick 之后（捕获监听按
+ *  注册顺序命中）：链接内图片先被锚点拦截，链接语义优先；这里再对 closest('a')
+ *  跳过一次双保险。灯箱自身也挂在引擎根子树内，打开期间整条放行，防止工具栏
+ *  点击被这里二次接管。rawSrc 取 data-raw-src（mdRendererConfig 图片规则写入
+ *  的原文引用），缺省回退 src。 */
+function onPreviewImgClick(e: MouseEvent): void {
+  if (lightbox.value) return;
+  const img = (e.target as HTMLElement | null)?.closest?.('img');
+  if (!img || img.closest('a')) return;
+  const rawSrc = img.getAttribute('data-raw-src') ?? img.getAttribute('src') ?? '';
+  if (!rawSrc) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const lineAttr = img.closest('[data-line]')?.getAttribute('data-line');
+  const parsed = lineAttr !== null && lineAttr !== '' ? Number(lineAttr) : -1;
+  lightbox.value = {
+    rawSrc,
+    displayUrl: img.getAttribute('src') ?? rawSrc,
+    line: Number.isFinite(parsed) ? parsed : -1,
+  };
+}
+
+/** 正文引用替换（契约 IMarkdownEngine.MarkdownEngineHandle.replaceImageSrc）。
+ *  偏移规划在 utils 纯函数层（围栏/行内代码内伪语法不误改，行优先级防多图
+ *  同文档串改）。编辑/分栏态：CM 单次 dispatch（一次 Ctrl+Z 整体回退，docChanged
+ *  冒泡 on-change 标脏）；阅读态无 CM 视图（MdEditor 走 v-else 卸载），整文经
+ *  v-model 回写，与内核 on-change 同一标脏管道。未命中返回 false。 */
+function replaceImageSrc(lineOrIndex: number, oldSrc: string, newSrc: string): boolean {
+  const view = getTableView();
+  if (view) {
+    const plan = planImageSrcReplace(view.state.doc.toString(), lineOrIndex, oldSrc, newSrc);
+    if (!plan) return false;
+    view.dispatch({ changes: { from: plan.from, to: plan.to, insert: newSrc } });
+    return true;
+  }
+  const plan = planImageSrcReplace(props.modelValue, lineOrIndex, oldSrc, newSrc);
+  if (!plan) return false;
+  emit('update:modelValue', plan.next);
+  return true;
+}
+
 // ---- 预览 HTML 渲染完成：上抛 + 查找高亮重涂（重渲染会重建 DOM，mark 丢失） ----
 function onHtmlChanged(html: string): void {
   emit('htmlChanged', html);
@@ -2188,6 +2250,9 @@ onMounted(() => {
   rootRef.value?.addEventListener('load', onAssetLoad, true);
   // 链接拦截：捕获阶段先于 md-editor 内部与浏览器默认行为
   rootRef.value?.addEventListener('click', onAnchorClick, true);
+  // 图片灯箱（功能组5-20）：同根捕获委托，注册在 onAnchorClick 之后——
+  // 捕获监听按注册顺序命中，链接内图片先走锚点语义，灯箱只接管裸图片
+  rootRef.value?.addEventListener('click', onPreviewImgClick, true);
   // 表格粘贴转换 + 编辑区右键：绑在常驻根节点的捕获阶段，先于 CM 内置 handler；
   // 不用内核 domEventHandlers：一次性注册会因 CM 视图未就绪静默失效，见 onEditorContext 注释
   rootRef.value?.addEventListener('paste', onPasteTable, true);
@@ -2227,6 +2292,7 @@ onBeforeUnmount(() => {
   rootRef.value?.removeEventListener('error', onImgError, true);
   rootRef.value?.removeEventListener('load', onAssetLoad, true);
   rootRef.value?.removeEventListener('click', onAnchorClick, true);
+  rootRef.value?.removeEventListener('click', onPreviewImgClick, true);
   rootRef.value?.removeEventListener('paste', onPasteTable, true);
   rootRef.value?.removeEventListener('keydown', onPastePlainShortcut, true);
   rootRef.value?.removeEventListener('contextmenu', onEditorContext, true);
@@ -2339,6 +2405,17 @@ onBeforeUnmount(() => {
       :scroll="backTopScroller"
       :bind-key="mode"
       @top="smoothBackToTop"
+    />
+    <!-- 图片灯箱（功能组5-20）：预览图片点击打开；docPath 供落盘/相对路径解析，
+         replaceSrc 绑 replaceImageSrc（编辑/分栏走 CM，阅读态走 v-model 回写） -->
+    <ImageLightbox
+      v-if="lightbox"
+      :src="lightbox.rawSrc"
+      :display="lightbox.displayUrl"
+      :line="lightbox.line"
+      :doc-path="docPath"
+      :replace-src="replaceImageSrc"
+      @close="lightbox = null"
     />
     <!-- 导出/打印 PDF 宿主（官方 ExportPDF 机制同构）：Teleport 到 body 直下，
          屏幕上隐藏，打印时由文件末尾 @media print 规则（移植自官方 ExportPDF.css）单独显示。

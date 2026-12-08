@@ -22,8 +22,9 @@ import { savePastedImage } from '../api/imageApi';
 const EXT_WHITELIST = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp']);
 
 /** data:image/... 内联图可落盘的扩展名：仅认 base64 编码形态（URL 编码形态放弃落盘）。
- *  解析口径与 docxToMd.ts 的 extOfContentType 一致：子类型去 ;参数 后小写比对白名单 */
-function inlineImageExt(src: string): string | null {
+ *  解析口径与 docxToMd.ts 的 extOfContentType 一致：子类型去 ;参数 后小写比对白名单。
+ *  功能组5-20 起导出：mdImageOps.ts 的 Base64→本地互转复用同一落盘口径 */
+export function inlineImageExt(src: string): string | null {
   const comma = src.indexOf(',');
   if (comma < 0) return null;
   const meta = src.slice(5, comma).toLowerCase(); // "data:" 之后、"," 之前，如 image/png;base64

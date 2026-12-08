@@ -267,6 +267,8 @@ export interface AppSettings {
   /** 智能粘贴 HTML（功能组5-19，坑 6）：开着时剪贴板 text/html 经 DOMPurify+turndown
    *  转为 Markdown 插入；Ctrl+Shift+V 与代码围栏内恒走纯文本不受此开关影响 */
   smartPasteHtml: boolean;
+  /** 图片压缩质量（功能组5-20，1~100，后端 save 时夹紧）：jpg/webp Canvas 重编码档位 */
+  imageCompressQuality?: number;
 }
 
 /** 码猫提示话量三档（设置-码猫；与 petStore 的限流间隔一一对应） */
@@ -343,6 +345,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   versionHistoryMaxPerDoc: 30,
   rememberReadingPos: true,
   smartPasteHtml: true,
+  imageCompressQuality: 85,
 };
 
 /** 单份文档的阅读位置存档（功能组3-13，坑13）：reading-pos.json 的一条 map 项。

@@ -26,6 +26,43 @@ pub async fn save_pasted_image(
         .map_err(|e| AppError::Internal(format!("图片落盘线程异常: {e}")))?
 }
 
+/// 覆盖写回压缩后的图片字节（功能组5-20 图片增强）：
+/// 目标必须是白名单内已存在的本地图片，前端 Canvas 完成重编码，Rust 只负责落盘
+#[tauri::command]
+pub async fn write_image_bytes(
+    target_path: String,
+    data: String,
+    state: State<'_, AppState>,
+) -> AppResult<()> {
+    if target_path.is_empty() {
+        return Err(AppError::InvalidArg("图片路径为空".into()));
+    }
+    if data.is_empty() {
+        return Err(AppError::InvalidArg("图片数据为空".into()));
+    }
+    let p = PathBuf::from(&target_path);
+    state.ensure_allowed(&p)?;
+    spawn_blocking(move || image_service::write_image_bytes(&p, &data))
+        .await
+        .map_err(|e| AppError::Internal(format!("图片写回线程异常: {e}")))?
+}
+
+/// 读取本地图片为 data URI（功能组5-20 图片增强）：供「本地 → Base64 内嵌」互转读取字节
+#[tauri::command]
+pub async fn image_to_base64(
+    abs_path: String,
+    state: State<'_, AppState>,
+) -> AppResult<String> {
+    if abs_path.is_empty() {
+        return Err(AppError::InvalidArg("图片路径为空".into()));
+    }
+    let p = PathBuf::from(&abs_path);
+    state.ensure_allowed(&p)?;
+    spawn_blocking(move || image_service::image_to_base64(&p))
+        .await
+        .map_err(|e| AppError::Internal(format!("图片读取线程异常: {e}")))?
+}
+
 /// 打开工作区时，运行时把该目录加入 asset 协议授权范围（ADR-05/06），
 /// 使预览中的本地图片可通过 asset:// 加载而非被拦截的 file://。
 ///

@@ -218,6 +218,8 @@ pub fn run() -> tauri::Result<()> {
             // 图片 / asset 授权
             commands::image_cmd::save_pasted_image,
             commands::image_cmd::allow_asset_dir,
+            commands::image_cmd::write_image_bytes,
+            commands::image_cmd::image_to_base64,
             // HTML 预览临时文档
             commands::preview_cmd::write_preview_doc,
             commands::preview_cmd::delete_preview_doc,
