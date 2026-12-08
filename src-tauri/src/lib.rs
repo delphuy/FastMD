@@ -285,6 +285,10 @@ pub fn run() -> tauri::Result<()> {
             // upsert/夹紧/200 条 LRU 在前端 useReadingPosition 做，此处随会话档挂 session_cmd
             commands::session_cmd::get_reading_positions,
             commands::session_cmd::set_reading_positions,
+            // 闪念（功能清单#22）：整表存应用数据目录，归档进文档走授权白名单
+            commands::fleeting_cmd::get_fleeting_notes,
+            commands::fleeting_cmd::save_fleeting_notes,
+            commands::fleeting_cmd::append_fleeting_to_doc,
         ])
         .build(tauri::generate_context!())?;
 

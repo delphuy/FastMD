@@ -1,6 +1,7 @@
 pub mod export_cmd;
 pub mod file_cmd;
 pub mod history_cmd;
+pub mod fleeting_cmd;
 pub mod update_cmd;
 pub mod image_cmd;
 pub mod search_cmd;

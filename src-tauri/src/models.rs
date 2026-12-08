@@ -669,3 +669,22 @@ pub struct PortableStatus {
     /// 安装态下是否具备切换条件（EXE 同级可写；便携态恒 false）
     pub can_enable: bool,
 }
+
+/// 闪念条目（功能清单#22「闪念」）：全局快速记录的小卡片，
+/// 整表存 `$DATA/fleeting-notes.json`（DATA 由 paths_service::app_data_dir 解析：
+/// 安装态 $APPCONFIG / 便携态 EXE 同级 fastmd-data），与文档无关。
+/// 字段与 src/api/types.ts 的 FleetingNote 镜像（serde camelCase）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FleetingNote {
+    /// 条目 id：前端生成的 uuid（crypto.randomUUID，附时间戳兜底），跨会话稳定
+    pub id: String,
+    /// 卡片正文（纯文本，可多行；归档时原样进文档）
+    pub text: String,
+    /// 创建时刻（毫秒时间戳；列表按它倒序展示，新的在前）
+    pub created_at_ms: i64,
+    /// 归档去向（保留契约字段）：当前实现归档即从列表移除（「搬走」语义），
+    /// 本字段由前端写入预期去向描述，仅作溯源记录，后端不消费不校验
+    #[serde(default)]
+    pub archived_to: Option<String>,
+}

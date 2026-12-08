@@ -59,6 +59,9 @@ export default {
       saveAsTip: '另存为',
       history: '版本历史',
       historyTip: '查看当前文档的历史版本，可比较差异并一键恢复',
+      // 闪念（功能清单#22）：工具栏入口（History 按钮之后）
+      fleeting: '闪念',
+      fleetingTip: '打开闪念抽屉，随手记录想法并归档进文档 (Ctrl+Shift+J)',
       viewMode: '视图模式',
       searchTip: '全局搜索 (Ctrl+P)',
       // 文件菜单内的导出/打印/转换分组
@@ -150,6 +153,8 @@ export default {
       saveAsTip: 'Save as',
       history: 'Version history',
       historyTip: 'Browse saved versions of this document, compare and restore',
+      fleeting: 'Fleeting notes',
+      fleetingTip: 'Open the fleeting notes drawer to capture ideas and archive them (Ctrl+Shift+J)',
       viewMode: 'View mode',
       searchTip: 'Global search (Ctrl+P)',
       // Export / print / convert groups inside the File menu

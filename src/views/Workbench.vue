@@ -41,6 +41,9 @@ const TabSearchModal = defineAsyncComponent(() => import('../components/TabSearc
 /** 版本历史弹窗（功能组3-11）懒加载：点开才挂载；列表/比较/删除全在弹窗内，
  *  恢复动作上抛给本组件走保存流水线 */
 const VersionHistoryDialog = defineAsyncComponent(() => import('../components/VersionHistoryDialog.vue'));
+/** 闪念抽屉（功能清单#22）懒加载：点开才挂载；录入/删除自管，
+ *  归档动作上抛给本组件走编辑器 insert（engineRef 在这边） */
+const FleetingDrawer = defineAsyncComponent(() => import('../components/FleetingDrawer.vue'));
 /** EPUB 导出元信息弹窗（功能组4-4）懒加载：点开才挂载；书名/作者/拆分级别表单全在
  *  弹窗内自管，确认上抛 {title, author, splitLevel} 交本组件走导出流水线 */
 const EpubExportDialog = defineAsyncComponent(() => import('../components/EpubExportDialog.vue'));
@@ -82,6 +85,7 @@ import type { DocumentTab, TabKind } from '../stores/tabsStore';
 import { extractHtmlOutline, useEditorStore } from '../stores/editorStore';
 import { useSearchStore } from '../stores/searchStore';
 import { useFilePickerStore } from '../stores/filePickerStore';
+import { useFleetingStore } from '../stores/fleetingStore';
 import { usePetStore } from '../stores/petStore';
 import { useExternalChangeGuard } from '../composables/useExternalChangeGuard';
 import { useReadingPosition } from '../composables/useReadingPosition';
@@ -104,7 +108,7 @@ import { IpcError } from '../api/ipc';
 import { createWorkspaceDir, getDefaultWorkspaceParent } from '../api/workspaceApi';
 import type { WordStyleOpts } from '../convert/htmlToDocx';
 import { allowAssetDir } from '../api/imageApi';
-import type { EditorMode, FolderAppearance, PreviewBarMode, ReadLayout, ThemeKind } from '../api/types';
+import type { EditorMode, FolderAppearance, FleetingNote, PreviewBarMode, ReadLayout, ThemeKind } from '../api/types';
 import { DEFAULT_SETTINGS, FONT_MAX, FONT_MIN, FONT_STEP } from '../api/types';
 import { fileKind, isCodeExt } from '../utils/fileKind';
 import type { TableOp } from '../utils/mdTable';
@@ -1148,6 +1152,29 @@ const historyAvailable = computed(() => {
   const tab = tabs.activeTab;
   return !!tab?.path && !tabs.activeIsPreview;
 });
+
+// ---------- 闪念（功能清单#22） ----------
+/** 抽屉开关（v-if 懒挂载 + 懒加载数据，启动零 IPC） */
+const fleetingVisible = ref(false);
+const fleetingStore = useFleetingStore();
+/** 归档到当前文档（主路径）：insert 走编辑器、条目移除走 store——
+ *  insert 失败/无处可写不移除（「搬走」语义，先搬成再销账）。
+ *  归到其他文档的通路是 append_fleeting_to_doc 命令（已就绪，UI 入口后续按需接）。
+// TODO: [需要人工确认] 归档到「其他文档」暂无 UI 入口（命令与 API 层已实现）；
+//  是否补一个文档选择入口（复用文件选择器）由人工定夺。 */
+async function onFleetingArchive(note: FleetingNote) {
+  const tab = tabs.activeTab;
+  if (!tab || tabs.activeIsPreview) {
+    editor.showToast(t('fleeting.noActiveDoc'), 'error');
+    return;
+  }
+  engineRef.value?.insert(note.text);
+  try {
+    await fleetingStore.remove(note.id);
+  } catch {
+    editor.showToast(t('fleeting.saveFailed'), 'error');
+  }
+}
 /** 各标签上一次留存的锚点（内容 + 时间）：让保存路径不必每次查后端列表 */
 const lastRetain = new Map<string, { content: string; at: number }>();
 
@@ -3123,6 +3150,8 @@ const commandEntries: { item: CommandItem; run: () => void }[] = [
     run: () => { if (tabs.tabs.length > 0) void requestCloseBatch(tabs.tabs.map((tab) => tab.id)); } }, // 复用 requestCloseBatch（Ctrl+Shift+W 同链路）
   { item: { id: 'history', group: 'file', labelKey: 'cmd.history', keywords: 'bbbs version history' },
     run: () => { historyVisible.value = true; } }, // 复用 historyVisible 开关（工具栏「版本历史」同链路）
+  { item: { id: 'fleeting', group: 'file', labelKey: 'cmd.fleeting', keywords: 'sl fleeting note quick capture' },
+    run: () => { fleetingVisible.value = true; } }, // 复用 fleetingVisible 开关（工具栏「闪念」同链路）
   { item: { id: 'wordToMd', group: 'file', labelKey: 'cmd.wordToMd', keywords: 'wordzmd word md convert import' },
     run: () => openWordConvert('md') }, // 复用 openWordConvert（Ctrl+Shift+M 同链路）
   { item: { id: 'wordToMh', group: 'file', labelKey: 'cmd.wordToMh', keywords: 'wordzmh word mh convert import' },
@@ -3298,6 +3327,20 @@ function onKeydown(e: KeyboardEvent) {
     if (k === 'n') void createWorkspace();
     else if (k === 'o') openWorkspace();
     else openWordConvert(k === 'm' ? 'md' : 'mh');
+    return;
+  }
+  // Ctrl+Shift+J：开关闪念抽屉（功能清单#22）。按 e.code 匹配物理键位（中文输入法下
+  // e.key 可能异化，同 Ctrl+P 口径）；抽屉开着再按一次 = 收起，其余遮罩弹窗开着不叠加。
+  // （Ctrl+Shift+I 已被「插入图片」占用，不走那个键）
+  if (e.shiftKey && !e.altKey && (k === 'j' || e.code === 'KeyJ')) {
+    if (fleetingVisible.value) {
+      e.preventDefault();
+      fleetingVisible.value = false;
+      return;
+    }
+    if (document.querySelector('.mask')) return;
+    e.preventDefault();
+    fleetingVisible.value = true;
     return;
   }
   if (k === 's') {
@@ -3646,6 +3689,7 @@ watch(() => editor.mode, (m) => {
       @save="saveActive"
       @save-as="saveActiveAs"
       @history="historyVisible = true"
+      @fleeting="fleetingVisible = true"
       @set-mode="setMode"
       @toggle-read-lock="toggleReadLock"
       @toggle-theme="toggleTheme"
@@ -3941,6 +3985,15 @@ watch(() => editor.mode, (m) => {
       :path="tabs.activeTab?.path ?? ''"
       @close="historyVisible = false"
       @restore="onHistoryRestore"
+    />
+
+    <!-- 闪念抽屉（功能清单#22）：v-if + visible 双绑；归档动作上抛，
+         当前文档可用时 insert 后再删列表项（「搬走」语义），否则 toast 拦截 -->
+    <FleetingDrawer
+      v-if="fleetingVisible"
+      :visible="fleetingVisible"
+      @close="fleetingVisible = false"
+      @archive="onFleetingArchive"
     />
 
     <!-- EPUB 导出元信息弹窗（功能组4-4）：v-if + visible 双绑（同款挂载惯例）；

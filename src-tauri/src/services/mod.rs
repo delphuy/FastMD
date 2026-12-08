@@ -1,5 +1,6 @@
 pub mod fs_service;
 pub mod history_service;
+pub mod fleeting_service;
 pub mod epub_service;
 pub mod css_template_service;
 pub mod image_service;

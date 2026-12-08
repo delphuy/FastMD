@@ -439,3 +439,17 @@ export interface CssTemplateMeta {
   /** 模板 CSS 全文（导出时追加在收集样式之后） */
   css: string;
 }
+
+/** 闪念条目（功能清单#22）：全局快速记录的小卡片，整表存
+ *  `$DATA/fleeting-notes.json`（安装态 $APPCONFIG / 便携态 EXE 同级 fastmd-data）。
+ *  与 Rust 侧 models.rs 的 FleetingNote 逐字段镜像（serde camelCase） */
+export interface FleetingNote {
+  /** 条目 id：crypto.randomUUID（附时间戳兜底），跨会话稳定 */
+  id: string;
+  /** 卡片正文（纯文本，可多行；归档时原样进文档） */
+  text: string;
+  /** 创建时刻（Unix 毫秒）；列表按它倒序展示，新的在前 */
+  createdAtMs: number;
+  /** 归档去向（保留契约字段）：归档即从列表移除，此字段仅作溯源记录 */
+  archivedTo?: string | null;
+}

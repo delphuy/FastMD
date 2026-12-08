@@ -7,7 +7,7 @@ import {
   Pencil, Columns2, BookOpen,   Search, FileCode2, Printer,
   Sun, Moon, Settings, Minus, Plus, Download, Lock,
   PanelLeftOpen, PanelLeftClose,
-  FileText, ArrowRightLeft, FileType, ImageDown, FileDown, Files, History,
+  FileText, ArrowRightLeft, FileType, ImageDown, FileDown, Files, History, Zap,
   Minus as WinMin, Square, Copy, X,
 } from '@lucide/vue';
 
@@ -69,6 +69,8 @@ const emit = defineEmits<{
   (e: 'save'): void;
   (e: 'save-as'): void;
   (e: 'history'): void;
+  /** 闪念抽屉（功能清单#22）：任何标签态都可用（速记与当前文档无关） */
+  (e: 'fleeting'): void;
   (e: 'set-mode', m: EditorMode): void;
   (e: 'toggle-theme'): void;
   (e: 'font', delta: number): void;
@@ -689,6 +691,15 @@ function onDocKeydown(e: KeyboardEvent) {
       @click="emit('history')"
     >
       <History class="icon" />
+    </button>
+    <!-- 闪念（功能清单#22）：全局速记入口，与当前标签无关恒可用 -->
+    <button
+      class="tb-btn tb-btn--icon"
+      :aria-label="t('toolbar.fleeting')"
+      v-tip="t('toolbar.fleetingTip')"
+      @click="emit('fleeting')"
+    >
+      <Zap class="icon" />
     </button>
 
     <div class="divider" :class="{ 'divider-hide': !segInFlow }" />
