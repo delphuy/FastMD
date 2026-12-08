@@ -35,6 +35,11 @@ export default {
       palEmber: '暖褐',
       palAzure: '晴蓝',
       palNebula: '星蓝',
+      // 功能清单#24（主题画廊）新增色板
+      palSage: '青竹',
+      palRose: '樱粉',
+      palForest: '松墨',
+      palPlum: '暮紫',
       themePaletteHint: '亮色与暗色各记一套配色：跟随系统时，白天和夜里分别用各自上次选中的这套，互不覆盖。',
       previewTheme: '预览主题',
       ptDefault: 'default · 默认',
@@ -247,6 +252,11 @@ export default {
       palEmber: 'Ember',
       palAzure: 'Azure',
       palNebula: 'Nebula',
+      // Feature #24 (theme gallery) new palettes
+      palSage: 'Sage',
+      palRose: 'Rose',
+      palForest: 'Forest',
+      palPlum: 'Plum',
       themePaletteHint: 'Light and dark each remember their own palette. When following the system, day and night keep the palette last chosen for that mode without overwriting each other.',
       previewTheme: 'Preview theme',
       ptDefault: 'default · Default',

@@ -2499,7 +2499,13 @@ onBeforeUnmount(() => {
 :root[data-palette='azure'] .engine-root :deep(.md-editor .md-editor-preview),
 :root[data-palette='midnight'] .engine-root :deep(.md-editor .md-editor-preview),
 :root[data-palette='ember'] .engine-root :deep(.md-editor .md-editor-preview),
-:root[data-palette='nebula'] .engine-root :deep(.md-editor .md-editor-preview) {
+:root[data-palette='nebula'] .engine-root :deep(.md-editor .md-editor-preview),
+/* 功能清单#24（主题画廊）新增四套：与上方同规则——非默认色板的预览"面"必须接 palette，
+   否则编辑区已换色、预览区仍是死白/死黑，与 chrome 色差裂开（即本块存在的初衷） */
+:root[data-palette='sage'] .engine-root :deep(.md-editor .md-editor-preview),
+:root[data-palette='rose'] .engine-root :deep(.md-editor .md-editor-preview),
+:root[data-palette='forest'] .engine-root :deep(.md-editor .md-editor-preview),
+:root[data-palette='plum'] .engine-root :deep(.md-editor .md-editor-preview) {
   --md-theme-bg-color: var(--mk-bg);
   --md-theme-bg-color-inset: var(--mk-panel-muted);
   --md-theme-border-color: var(--mk-border);

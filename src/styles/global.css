@@ -1,7 +1,11 @@
 /* FastMD 全局样式 —— 设计 token 对齐 DBX（apps/desktop/src/styles/tokens.css）：
    单色系、低饱和、细边框、ghost 交互；亮/暗两套，组件不写死颜色。 */
 
-:root {
+/* 双选择器：除 <html> 外，同时命中主题画廊（.tg-* 一节，见文件尾）的 paper 卡片——
+   paper 无独立色板块，画廊卡片直接挂这份基准定义，卡片内的 var(--mk-*) 即 paper 真实观感，
+   与其余色板「定义即预览」的机制一致（零复制、永不漂移） */
+:root,
+.tg-card[data-pal='paper'] {
   --mk-font-size: 13px;
   /* 全局字体（设置-外观「字体」）：JS 启动后会按用户选择覆写。
      各区域默认仍沿用自己原有的字体栈；--mk-text-font-family 只在用户选了字体时存在，
@@ -104,7 +108,9 @@
   --hl-del-bg: #ffeef0;
 }
 
-:root[data-theme='dark'] {
+/* 同 :root 基准：graphite 无独立色板块，画廊的 graphite 卡片直接挂这份暗色基准定义 */
+:root[data-theme='dark'],
+.tg-card[data-pal='graphite'] {
   --mk-bg: rgb(19 20 22);
   --desk-brand: #4c9be8;
   --mk-panel: rgb(25 25 28);            /* chrome 还原：飞总诉求是调亮字体，不动背景 */
@@ -166,7 +172,10 @@
  *      1) 所有 `theme === 'dark'` 的 JS 判定、`:root[data-theme='dark']` 的 CSS 选择器都不用改；
  *      2) 每套配色只需覆盖 chrome 中性色 token，代码高亮 --hl-* 明暗各共用一套（GitHub Light/Dark），
  *         预览正文配色仍由 previewTheme（设置里的「预览主题」）独立管理，不在此处。
- * 默认配色不写块：paper = 上方 :root，graphite = 上方 :root[data-theme='dark'] */
+ * 默认配色不写独立块：paper = 上方 :root，graphite = 上方 :root[data-theme='dark']。
+ * 每个定义块（含两个基准块）的选择器都带第二命中目标 .tg-card[data-pal='…']：
+ *      主题画廊（功能清单#24）的卡片靠它直接挂上该板定义，预览观感与定义零复制、永不漂移。
+ * 明暗各 6 套：light = paper/fog/sepia/azure/sage/rose；dark = graphite/midnight/ember/nebula/forest/plum */
 
 /* ---- 明色 · 冷灰 Fog：GitHub 风冷调，长时间编码不刺眼 ---- */
 :root[data-theme='light'][data-palette='fog'] {
@@ -346,6 +355,214 @@
   --desk-brand-deep: #0c447c;
   /* 亮蓝底上用深海军蓝字（7.4:1）；默认暗色的白字留给 graphite，不连带改动 */
   --desk-brand-fg: #08131f;
+}
+
+/* ---- 明色 · 青竹 Sage（功能清单#24 新增）：竹青纸面 + 深竹绿交互色。
+   结构对齐 fog（底近白、强调色压深、令牌清单一致），把冷蓝味换成植物绿；
+   双选择器：第二命中主题画廊的 sage 卡片，卡片内 var(--mk-*) 即本板真实观感 ---- */
+:root[data-theme='light'][data-palette='sage'],
+.tg-card[data-pal='sage'] {
+  --mk-bg: rgb(240 245 238);
+  --mk-panel: rgb(231 238 228);
+  --mk-panel-muted: rgb(225 233 222);
+  --mk-panel-soft: rgb(228 236 225);
+  --mk-bg-input: rgb(255 255 255);        /* 输入框仍留纯白，同 fog 的"可输入"层级差处理 */
+  --mk-fg: rgb(29 40 31);
+  --mk-fg-muted: rgb(90 105 92);
+  --mk-border: rgb(202 214 200);
+  --mk-border-strong: rgb(180 195 178);
+  --mk-hover: rgb(226 234 223);
+  --mk-active: rgb(216 225 212);
+  --mk-accent: rgb(31 84 50);
+  --mk-accent-fg: rgb(240 245 238);
+  --mk-ol-1: rgb(29 40 31);
+  --mk-ol-2: rgb(90 105 92);
+  --mk-ol-3: rgb(126 140 127);
+  --mk-ol-4: rgb(160 171 160);
+  /* 代码引擎光标/选区/当前行：淡竹绿选区 + 深竹绿光标（沿用 VS Code 式不透明选区） */
+  --mk-cm-sel: #b5dcc2;
+  --mk-cm-caret: #1f5432;
+  --mk-cm-active: rgb(29 40 31 / 0.045);
+}
+
+/* ---- 明色 · 樱粉 Rose（功能清单#24 新增）：樱粉纸面 + 绛梅红交互色。
+   粉雾底对标 rose-pine，但强调色压到深绛红保证按钮文字对比（accent-fg 6.98:1）；
+   双选择器：第二命中主题画廊的 rose 卡片 ---- */
+:root[data-theme='light'][data-palette='rose'],
+.tg-card[data-pal='rose'] {
+  --mk-bg: rgb(250 242 244);
+  --mk-panel: rgb(243 232 236);
+  --mk-panel-muted: rgb(238 227 231);
+  --mk-panel-soft: rgb(240 229 233);
+  --mk-bg-input: rgb(255 251 252);
+  --mk-fg: rgb(44 33 38);
+  --mk-fg-muted: rgb(112 90 98);
+  --mk-border: rgb(226 209 215);
+  --mk-border-strong: rgb(207 187 195);
+  --mk-hover: rgb(239 228 233);
+  --mk-active: rgb(232 219 226);
+  --mk-accent: rgb(150 43 70);
+  --mk-accent-fg: rgb(250 242 244);
+  --mk-ol-1: rgb(44 33 38);
+  --mk-ol-2: rgb(112 90 98);
+  --mk-ol-3: rgb(144 122 130);
+  --mk-ol-4: rgb(173 155 162);
+  /* 代码引擎：樱粉选区 + 绛红光标 */
+  --mk-cm-sel: #eec6d1;
+  --mk-cm-caret: #962b46;
+  --mk-cm-active: rgb(44 33 38 / 0.045);
+}
+
+/* ---- 暗色 · 松墨 Forest（功能清单#24 新增）：松林墨绿底 + 苔绿交互色。
+   结构对齐 midnight（深底低饱和、强调色提亮一档、令牌清单一致），把蓝味换成松绿；
+   双选择器：第二命中主题画廊的 forest 卡片 ---- */
+:root[data-theme='dark'][data-palette='forest'],
+.tg-card[data-pal='forest'] {
+  --mk-bg: rgb(15 26 20);
+  --mk-panel: rgb(22 35 28);
+  --mk-panel-muted: rgb(25 39 31);
+  --mk-panel-soft: rgb(29 44 35);
+  --mk-bg-input: rgb(26 40 32);
+  --mk-fg: rgb(213 228 217);
+  --mk-fg-muted: rgb(139 160 144);
+  --mk-border: rgb(106 138 115 / 0.3);
+  --mk-border-strong: rgb(106 138 115 / 0.48);
+  --mk-hover: rgb(30 47 38);
+  --mk-active: rgb(37 56 45);
+  --mk-accent: rgb(160 207 170);
+  --mk-accent-fg: rgb(15 26 20);
+  --mk-editor-fg: rgb(198 216 203);
+  --mk-tip-bg: rgb(222 238 227);
+  --mk-tip-fg: rgb(17 28 22);
+  --mk-ol-1: rgb(202 220 207);
+  --mk-ol-2: rgb(142 163 148);
+  --mk-ol-3: rgb(110 130 117);
+  --mk-ol-4: rgb(83 100 89);
+  /* 代码引擎：松绿选区 + 苔绿光标 */
+  --mk-cm-sel: #254a37;
+  --mk-cm-caret: #8fd4a2;
+  --mk-cm-active: rgb(255 255 255 / 0.05);
+}
+
+/* ---- 暗色 · 暮紫 Plum（功能清单#24 新增）：暮色紫底 + 淡藤紫交互色。
+   结构对齐 midnight，蓝味换紫；紫底刻意压灰压暗（避免"夜店紫"），
+   强调色只提到淡藤紫（accent-fg 对底 9.49:1）；
+   双选择器：第二命中主题画廊的 plum 卡片 ---- */
+:root[data-theme='dark'][data-palette='plum'],
+.tg-card[data-pal='plum'] {
+  --mk-bg: rgb(24 19 33);
+  --mk-panel: rgb(32 26 44);
+  --mk-panel-muted: rgb(36 29 49);
+  --mk-panel-soft: rgb(41 33 55);
+  --mk-bg-input: rgb(38 31 52);
+  --mk-fg: rgb(223 218 236);
+  --mk-fg-muted: rgb(156 147 178);
+  --mk-border: rgb(142 122 172 / 0.3);
+  --mk-border-strong: rgb(142 122 172 / 0.48);
+  --mk-hover: rgb(43 35 58);
+  --mk-active: rgb(51 42 68);
+  --mk-accent: rgb(196 178 238);
+  --mk-accent-fg: rgb(24 19 33);
+  --mk-editor-fg: rgb(207 201 224);
+  --mk-tip-bg: rgb(231 226 244);
+  --mk-tip-fg: rgb(27 22 37);
+  --mk-ol-1: rgb(213 208 228);
+  --mk-ol-2: rgb(159 150 182);
+  --mk-ol-3: rgb(126 117 148);
+  --mk-ol-4: rgb(95 87 115);
+  /* 代码引擎：暮紫选区 + 藤紫光标 */
+  --mk-cm-sel: #3b2f5e;
+  --mk-cm-caret: #b9a3ef;
+  --mk-cm-active: rgb(255 255 255 / 0.05);
+}
+
+/* ================= 主题画廊（功能清单#24） =================
+ * SettingsDialog 外观页的色板卡片选择器（ThemeGallery.vue；样式按契约全部落在 global.css）。
+ * .tg-* 为画廊专用命名空间。卡片预览不硬编码任何色板装饰色——机制：
+ * 每个色板定义块（含 paper/graphite 两个基准块）的第二选择器 .tg-card[data-pal='…']
+ * 把同一份 --mk-* 定义直接挂到卡片元素上，卡片内部所有 var(--mk-*) 自动解析为
+ * 「该色板」的真实观感（背景/文字/强调/边框全部同源），定义改一处、预览跟着改，永不漂移。 */
+.tg-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 2px 0 8px;
+}
+.tg-card {
+  position: relative;
+  border: 1px solid var(--mk-border);
+  border-radius: 8px;
+  background: var(--mk-panel);
+  padding: 7px;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.tg-card:hover {
+  background: var(--mk-hover);
+  border-color: var(--mk-border-strong);
+}
+.tg-card:focus-visible {
+  outline: var(--mk-focus-ring);          /* 2px 实线、颜色随卡片作用域取本板 accent（:root 基准定义） */
+  outline-offset: 1px;
+}
+/* 选中态：边框换 accent，外圈再压 1px 同色形成双线环（accent 在卡片作用域内 = 该色板强调色） */
+.tg-card.on {
+  border-color: var(--mk-accent);
+  box-shadow: 0 0 0 1px var(--mk-accent);
+}
+/* 小预览 = 迷你主题窗：背景块（bg）+ 正文块（fg 的"Aa"）+ 强调块（accent 底 / accent-fg 字），
+   恰好取色板观感最关键的 4 类 token；inset 发丝线是中性展示件描边（非色板装饰色） */
+.tg-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: var(--mk-bg);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+.tg-word {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mk-fg);
+}
+.tg-chip {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mk-accent);
+  color: var(--mk-accent-fg);
+}
+.tg-name {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--mk-fg);
+}
+.tg-card.on .tg-name {
+  font-weight: 600;
+}
+/* 选中标识：右上角小圆徽（accent 底 + accent-fg 勾），与下拉选中语义同语言 */
+.tg-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--mk-accent);
+  color: var(--mk-accent-fg);
+  font-size: 10px;
+  line-height: 16px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}
+.tg-card.on .tg-check {
+  display: block;
 }
 
 * {

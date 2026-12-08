@@ -15,6 +15,7 @@ import { FONT_MAX, FONT_MIN } from '../api/types';
 import SettingsHintIcon from './SettingsHintIcon.vue';
 import FontFamilyPicker from './FontFamilyPicker.vue';
 import SettingsSelect from './SettingsSelect.vue';
+import ThemeGallery from './ThemeGallery.vue';
 
 const settings = useSettingsStore();
 const { t } = useI18n();
@@ -194,31 +195,9 @@ function onCharsPerLineChange(e: Event) {
 }
 
 /**
- * 配色可选项：只列当前解析模式（明/暗）下的四套。
- * 明暗各存一个字段（themePaletteLight / themePaletteDark），所以「跟随系统」时
- * 白天与夜里各自保留上一次选中的配色，不会来回被覆盖。
+ * 配色选项列表与「按当前模式写字段」的写入逻辑已内聚进 ThemeGallery.vue
+ * （功能清单#24：色板下拉替换为卡片画廊），此处不再保留重复实现。
  */
-const paletteOptions = computed<Array<{ value: string; label: string }>>(() =>
-  settings.isDark
-    ? [
-        { value: 'graphite', label: 'settings.palGraphite' },
-        { value: 'midnight', label: 'settings.palMidnight' },
-        { value: 'ember', label: 'settings.palEmber' },
-        { value: 'nebula', label: 'settings.palNebula' },
-      ]
-    : [
-        { value: 'paper', label: 'settings.palPaper' },
-        { value: 'fog', label: 'settings.palFog' },
-        { value: 'sepia', label: 'settings.palSepia' },
-        { value: 'azure', label: 'settings.palAzure' },
-      ],
-);
-
-/** 按当前模式写入对应那一路配色字段 */
-function patchPalette(v: string) {
-  if (settings.isDark) patch({ themePaletteDark: v as AppSettings['themePaletteDark'] });
-  else patch({ themePaletteLight: v as AppSettings['themePaletteLight'] });
-}
 
 // ---- 下拉选项：label 存 i18n key，渲染时经 tr() 现取当前语言（面板内切语言立即生效） ----
 type SelectItem = { value: string; label: string };
@@ -401,18 +380,14 @@ onBeforeUnmount(onDragEnd);
                 @update:model-value="patch({ themeMode: $event as AppSettings['themeMode'] })"
               />
             </div>
+            <!-- 主题画廊（功能清单#24）：色板卡片选择器替换原下拉；卡片预览直挂色板定义（global.css .tg-* 一节） -->
             <div class="row">
               <span class="row-label">
                 {{ t('settings.themePalette') }}
                 <SettingsHintIcon target="theme-palette" :open="openHint === 'theme-palette'" @toggle="toggleHint('theme-palette')" />
               </span>
-              <SettingsSelect
-                :model-value="settings.palette"
-                :options="tr(paletteOptions)"
-                :aria-label="t('settings.themePalette')"
-                @update:model-value="patchPalette"
-              />
             </div>
+            <ThemeGallery />
             <div v-if="openHint === 'theme-palette'" id="hint-theme-palette" class="sec-note">{{ t('settings.themePaletteHint') }}</div>
             <div class="row">
               <span class="row-label">

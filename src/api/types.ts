@@ -123,10 +123,12 @@ export interface FavoriteItem {
 export type ThemeKind = 'light' | 'dark';
 /** 模式偏好：system = 跟随系统（仅切模式，配色各模式下各自保留）；light/dark = 手动锁定 */
 export type ThemeModePref = 'system' | ThemeKind;
-/** 明色四套配色（paper = 素白，出厂默认；azure = 晴蓝，取自 logo 渐变） */
-export type LightPalette = 'paper' | 'fog' | 'sepia' | 'azure';
-/** 暗色四套配色（graphite = 石墨，出厂默认；nebula = 星蓝，取自 logo 渐变） */
-export type DarkPalette = 'graphite' | 'midnight' | 'ember' | 'nebula';
+/** 明色六套配色（paper = 素白，出厂默认；azure = 晴蓝，取自 logo 渐变；
+ *  sage = 青竹绿调、rose = 樱粉调，主题画廊#24 扩充） */
+export type LightPalette = 'paper' | 'fog' | 'sepia' | 'azure' | 'sage' | 'rose';
+/** 暗色六套配色（graphite = 石墨，出厂默认；nebula = 星蓝，取自 logo 渐变；
+ *  forest = 松墨绿调、plum = 暮紫调，主题画廊#24 扩充） */
+export type DarkPalette = 'graphite' | 'midnight' | 'ember' | 'nebula' | 'forest' | 'plum';
 export type ThemePalette = LightPalette | DarkPalette;
 export type EditorMode = 'edit' | 'split' | 'read';
 /** 内容版式：窄 / 中 / 宽 = 正文列限宽三档；full = 自适应铺满（不给阅读列上限） */
@@ -155,9 +157,9 @@ export interface AppSettings {
   theme: ThemeKind;
   /** 模式偏好：system（跟随系统）/ light / dark */
   themeMode: ThemeModePref;
-  /** 明色模式下的配色（paper 素白 / fog 冷灰 / sepia 米黄 / azure 晴蓝） */
+  /** 明色模式下的配色（paper 素白 / fog 冷灰 / sepia 米黄 / azure 晴蓝 / sage 青竹 / rose 樱粉） */
   themePaletteLight: LightPalette;
-  /** 暗色模式下的配色（graphite 石墨 / midnight 午夜蓝 / ember 暖褐 / nebula 星蓝） */
+  /** 暗色模式下的配色（graphite 石墨 / midnight 午夜蓝 / ember 暖褐 / nebula 星蓝 / forest 松墨 / plum 暮紫） */
   themePaletteDark: DarkPalette;
   /** 全局字号（px）：0.5px 一档，见 FONT_STEP */
   fontSize: number;
