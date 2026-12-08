@@ -535,3 +535,39 @@ pub struct ReadingPosEntry {
 /// 显式偏好；也不进 session.json——那个整包随会话清写），位置是按文档路径
 /// 累积、跨会话长存的第三类状态
 pub type ReadingPosMap = std::collections::HashMap<String, ReadingPosEntry>;
+
+/// EPUB 导出载荷（功能组4-16）：分界线在 IPC 边界——前端切好章节、收齐图片，
+/// Rust 只生成目录文件并打包。字段与 src/api/types.ts 的 EpubPayload 镜像。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpubPayload {
+    /// 书名（OPF dc:title）
+    pub title: String,
+    /// 作者（OPF dc:creator），允许空串=不写 creator
+    pub author: String,
+    /// 语言码（OPF dc:language），前端固定 "zh-CN"
+    pub language: String,
+    /// 已切好的章节，顺序即阅读顺序
+    pub chapters: Vec<EpubChapter>,
+    /// 已收齐的图片（base64），顺序无关，manifest 全量登记
+    pub images: Vec<EpubImage>,
+}
+
+/// 单个章节：file 是 OEBPS 内的相对文件名（前端定的 chap{NN}.xhtml），
+/// xhtml 是带 XML 声明与 XHTML 命名空间的成品文档
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpubChapter {
+    pub file: String,
+    pub xhtml: String,
+}
+
+/// 内嵌图片：name 是 images/ 下的文件名（img{NNNN}.{ext}），
+/// media_type 由前端按资产类型判定，data_base64 是图片字节
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpubImage {
+    pub name: String,
+    pub media_type: String,
+    pub data_base64: String,
+}

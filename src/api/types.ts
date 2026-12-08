@@ -357,3 +357,31 @@ export interface ReadingPosEntry {
 /** 阅读位置存档表：绝对路径 → 存档。整表 get/set（命令名锁定 AGENTS.md §1.3
  *  第 13 行），与 Rust 侧 models.rs 的 ReadingPosMap 互为镜像 */
 export type ReadingPosMap = Record<string, ReadingPosEntry>;
+
+/** EPUB 导出载荷（功能组4-16）：前端切好章节、收齐图片后整包递交，
+ *  Rust 侧只生成目录文件并打包。与 models.rs 的 EpubPayload 镜像（serde camelCase） */
+export interface EpubPayload {
+  /** 书名（OPF dc:title） */
+  title: string;
+  /** 作者（OPF dc:creator），空串 = 不署名 */
+  author: string;
+  /** 语言码（OPF dc:language），弹窗不暴露、固定 zh-CN */
+  language: string;
+  /** 切好的章节，顺序即阅读顺序 */
+  chapters: EpubChapter[];
+  /** 收齐的图片（base64），manifest 全量登记 */
+  images: EpubImage[];
+}
+
+/** 单个章节：file 是 OEBPS 内相对文件名（chap{NN}.xhtml），xhtml 是成品文档 */
+export interface EpubChapter {
+  file: string;
+  xhtml: string;
+}
+
+/** 内嵌图片：name 是 images/ 下的文件名（img{NNNN}.{ext}），mediaType 由资产类型判定 */
+export interface EpubImage {
+  name: string;
+  mediaType: string;
+  dataBase64: string;
+}

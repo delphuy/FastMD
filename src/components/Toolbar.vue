@@ -76,6 +76,7 @@ const emit = defineEmits<{
   (e: 'export-html'): void;
   (e: 'export-word'): void;
   (e: 'export-single-md'): void;
+  (e: 'export-epub'): void;
   (e: 'export-pdf'): void;
   (e: 'export-long-image'): void;
   (e: 'print-pdf'): void;
@@ -415,6 +416,7 @@ function onExportItem(
     | 'export-html'
     | 'export-word'
     | 'export-single-md'
+    | 'export-epub'
     | 'export-pdf'
     | 'export-long-image'
     | 'print-pdf'
@@ -425,6 +427,7 @@ function onExportItem(
   if (e === 'export-html') emit('export-html');
   else if (e === 'export-word') emit('export-word');
   else if (e === 'export-single-md') emit('export-single-md');
+  else if (e === 'export-epub') emit('export-epub');
   else if (e === 'export-pdf') emit('export-pdf');
   else if (e === 'export-long-image') emit('export-long-image');
   else if (e === 'print-pdf') emit('print-pdf');
@@ -570,6 +573,10 @@ function onDocKeydown(e: KeyboardEvent) {
           <button class="mk-menu-item om-item" :disabled="!singleMdExportable || props.exporting" @click="onExportItem('export-single-md')">
             <FileDown class="om-ic" />
             <span class="om-label">{{ t('toolbar.exportSingleMd') }}</span>
+          </button>
+          <button class="mk-menu-item om-item" :disabled="!exportable || props.exporting" @click="onExportItem('export-epub')">
+            <BookOpen class="om-ic" />
+            <span class="om-label">{{ t('toolbar.exportEpub') }}</span>
           </button>
           <button class="mk-menu-item om-item" :disabled="!exportable || props.exporting" @click="onExportItem('export-pdf')">
             <FileType class="om-ic" />

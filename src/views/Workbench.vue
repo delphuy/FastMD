@@ -41,6 +41,9 @@ const TabSearchModal = defineAsyncComponent(() => import('../components/TabSearc
 /** 版本历史弹窗（功能组3-11）懒加载：点开才挂载；列表/比较/删除全在弹窗内，
  *  恢复动作上抛给本组件走保存流水线 */
 const VersionHistoryDialog = defineAsyncComponent(() => import('../components/VersionHistoryDialog.vue'));
+/** EPUB 导出元信息弹窗（功能组4-4）懒加载：点开才挂载；书名/作者/拆分级别表单全在
+ *  弹窗内自管，确认上抛 {title, author, splitLevel} 交本组件走导出流水线 */
+const EpubExportDialog = defineAsyncComponent(() => import('../components/EpubExportDialog.vue'));
 import ImagePreview from '../components/preview/ImagePreview.vue';
 import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
@@ -88,7 +91,7 @@ import {
   takePendingOpenArgs,
   writeFileAtomic,
 } from '../api/fileApi';
-import { exportDocx, exportHtml, exportPdf, exportPng, exportLongImage } from '../api/exportApi';
+import { exportDocx, exportHtml, exportPdf, exportPng, exportLongImage, exportEpub } from '../api/exportApi';
 import { IpcError } from '../api/ipc';
 import { createWorkspaceDir, getDefaultWorkspaceParent } from '../api/workspaceApi';
 import type { WordStyleOpts } from '../convert/htmlToDocx';
@@ -1971,6 +1974,65 @@ async function doExportSingleMd() {
   }
 }
 
+/** EPUB 导出元信息（功能组4-4）：弹窗开关 + 书名/作者预填；拆分级别由弹窗自管上抛 */
+const epubExport = ref({ visible: false, title: '', author: '' });
+
+/** EPUB 导出入口（功能组4-4，§2.3 分工线：前端分章+收图 → Rust 生成 OPF/nav/ncx 并 zip）：
+ *  菜单点击只做守卫并打开元信息弹窗，弹窗打开期间不占导出锁（确认回调才进临界区），
+ *  书名预填文档名 stem（未落盘标签回退未命名词条），确认后走 onEpubExportConfirm */
+function doExportEpub() {
+  const tab = tabs.activeTab;
+  if (!tab || tabs.activeIsPreview) return;
+  if (tab.kind !== 'md' && tab.kind !== 'mh') return; // 入口仅文本类标签（Toolbar 已置灰，双保险）
+  if (exportingWord.value) return;
+  const stem = ((tab.path ?? '').split(/[\\/]/).pop() ?? '').replace(/\.[^.]*$/, '');
+  epubExport.value = { visible: true, title: stem || t('workbench.untitledMd'), author: '' };
+}
+
+/** EPUB 弹窗确认回调：占导出锁 → 选保存目标 → 快照（md 导出预览 / mh 显示态 HTML）→
+ *  buildEpubPayload 前端分章+图片内联（模块动态取，不进首屏 chunk）→ export_epub IPC →
+ *  Rust 零盘生成目录文件并 zip 写盘。空快照不设门禁：产出单空章（空书语义），
+ *  Rust 侧 chapters 非空校验只拦真正的坏载荷（路径穿越/坏 Base64 等防御位） */
+async function onEpubExportConfirm(options: { title: string; author: string; splitLevel: 1 | 2 }) {
+  epubExport.value.visible = false;
+  const tab = tabs.activeTab;
+  if (!tab || tabs.activeIsPreview) return;
+  if (tab.kind !== 'md' && tab.kind !== 'mh') return;
+  if (exportingWord.value) return;
+  exportingWord.value = true;
+  try {
+    const target = await pickSaveTarget(
+      t('toolbar.exportEpub'),
+      exportTargetName(tab.path ?? t('workbench.untitledMd'), 'epub'),
+      'epub',
+      exportStartDir(),
+    );
+    if (!target) return;
+    editor.showToast(t('workbench.toast.exporting'), 'info');
+    const html = isMhTab.value
+      ? wangEngineRef.value?.getDisplayHtml?.() ?? tab.content
+      : (await mdEngineRef.value?.getExportPreviewHtml?.()) ?? editor.previewHtml ?? '';
+    const baseDir = tab.path?.replace(/[\\/][^\\/]*$/, '') || undefined;
+    // ★ 转换模块点开导出才动态取（D4，同 doExportSingleMd）：DOMParser 分章 +
+    //   图片字节内联链路（loadDocxAsset）不钉进首屏 chunk
+    const { buildEpubPayload } = await import('../convert/mdToEpub');
+    const { payload, imageFailed } = await buildEpubPayload(html, baseDir, options);
+    const out = await exportEpub(payload, target);
+    pet.notifyExport('EPUB');
+    editor.showToast(
+      t('export.epub.exported', { path: out, n: payload.chapters.length, m: payload.images.length }),
+      'success',
+    );
+    if (imageFailed > 0) {
+      editor.showToast(t('export.epub.imageFailed', { n: imageFailed }), 'info');
+    }
+  } catch (err) {
+    editor.showToast(t('workbench.toast.exportFailed', { msg: err instanceof Error ? err.message : String(err) }), 'error');
+  } finally {
+    exportingWord.value = false;
+  }
+}
+
 /** PDF 导出（2026-10-13；Edge 打印引擎版）：md → 导出宿主 innerHTML 快照；mh → getDisplayHtml() 显示态 HTML。
  *  两路 → buildPrintDocument 自包含化（样式/字体/图片全内联，复用 .mk-export-host 打印结构）
  *  → exportPdf（Rust 调系统 Edge headless --print-to-pdf：矢量文字型 PDF + CSS 完整保真 + 智能分页）。
@@ -3379,6 +3441,7 @@ watch(() => editor.mode, (m) => {
       @export-html="doExportHtml"
       @export-word="doExportWord"
       @export-single-md="doExportSingleMd"
+      @export-epub="doExportEpub"
       @export-pdf="doExportPdf"
       @export-long-image="doExportLongImage"
       @print-pdf="doPrintPdf"
@@ -3650,6 +3713,17 @@ watch(() => editor.mode, (m) => {
       :path="tabs.activeTab?.path ?? ''"
       @close="historyVisible = false"
       @restore="onHistoryRestore"
+    />
+
+    <!-- EPUB 导出元信息弹窗（功能组4-4）：v-if + visible 双绑（同款挂载惯例）；
+         确认上抛 {title, author, splitLevel}，实际导出全链路在 onEpubExportConfirm -->
+    <EpubExportDialog
+      v-if="epubExport.visible"
+      :visible="epubExport.visible"
+      :title="epubExport.title"
+      :author="epubExport.author"
+      @close="epubExport.visible = false"
+      @confirm="onEpubExportConfirm"
     />
 
     <!-- 关闭确认（单标签 / 批量关闭 / 关窗口 三态共用） -->

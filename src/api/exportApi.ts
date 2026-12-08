@@ -1,4 +1,5 @@
 import { call } from './ipc';
+import type { EpubPayload } from './types';
 
 /** 导出 HTML：写到应用内选择器给定的路径（Rust 侧原子写 + 目录授权） */
 export const exportHtml = (html: string, path: string) =>
@@ -26,3 +27,9 @@ export const exportPng = (data: Uint8Array, path: string) =>
  *  未检测到 Edge 时抛错 */
 export const exportLongImage = (html: string, width: number, path: string) =>
   call<string>('export_long_image', { html, width, path });
+
+/** 导出 EPUB 电子书（功能组4-16）：前端切好章节、收齐图片整包递交
+ *  （convert/mdToEpub.ts 产物），Rust 侧生成 OPF/nav/ncx 目录文件并
+ *  打包（mimetype 首项 Stored 的 OCF 铁则）写到选择器给定的路径 */
+export const exportEpub = (payload: EpubPayload, path: string) =>
+  call<string>('export_epub', { payload, path });

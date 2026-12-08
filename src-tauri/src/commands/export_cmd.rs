@@ -7,6 +7,8 @@ use tauri::State;
 
 use crate::commands::file_cmd::grant_picked;
 use crate::error::{AppError, AppResult};
+use crate::models::EpubPayload;
+use crate::services::epub_service;
 use crate::services::fs_service;
 use crate::state::AppState;
 
@@ -281,6 +283,29 @@ pub async fn export_long_image(
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
         write_out(picked, &produced?)
+    })
+    .await
+    .map_err(spawn_err)??;
+    grant_picked(&state, Path::new(&out));
+    Ok(out)
+}
+
+/// 导出 EPUB 电子书（功能组4-16）：前端切好章节、收齐图片，这里校验 +
+/// 打包（mimetype 首项 Stored 的 OCF 铁则在 epub_service 内保证）+
+/// 写选择器给定的目标路径。空章节按参数错误返回 INVALID_ARG。
+#[tauri::command]
+pub async fn export_epub(
+    payload: EpubPayload,
+    path: String,
+    state: State<'_, AppState>,
+) -> AppResult<String> {
+    if payload.chapters.is_empty() {
+        return Err(AppError::InvalidArg("EPUB 载荷没有章节".into()));
+    }
+    let picked = target_path(&path, "epub")?;
+    let out = spawn_blocking(move || {
+        let bytes = epub_service::build_epub(&payload)?;
+        write_out(picked, &bytes)
     })
     .await
     .map_err(spawn_err)??;
