@@ -48,12 +48,16 @@ const EpubExportDialog = defineAsyncComponent(() => import('../components/EpubEx
  *  管理 / 串行导出（进度 k/N、可停止、单文件失败续跑）全在弹窗内自管，
  *  运行态经 @busy 上抛占 exportingWord 导出锁 */
 const BatchExportDialog = defineAsyncComponent(() => import('../components/BatchExportDialog.vue'));
+/** 命令面板（功能清单#21）懒加载：点开才挂载；搜索/分组/键盘导航全在弹窗内。
+ *  命令清单与动作闭包由本组件注册（唯一注册方），选中后上抛 id 在本组件执行 */
+const CommandPalette = defineAsyncComponent(() => import('../components/CommandPalette.vue'));
 import ImagePreview from '../components/preview/ImagePreview.vue';
 import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
 import { MdEditorV3Engine, CodeEditorEngine, WangEditorEngine, type EngineHandle } from '../adapters';
 import { cancelScrollRestore } from '../adapters/scrollRestore';
 import type { EditorCtxPayload, ParaSourcePayload, WikiHoverPayload, WikiPreviewState } from '../adapters/IMarkdownEngine';
+import type { CommandItem } from '../utils/commandRegistry';
 import { buildWikiFileIndex, renderWikiSummary, resolveWikiTarget, setWikiRenderContext, WIKI_PREVIEW_LIMIT } from '../utils/wikiLink';
 import { extractOutline } from '../utils/outline';
 import { modHint } from '../utils/keyHint';
@@ -159,6 +163,8 @@ const activeDocPath = computed(() => tabs.activeTab?.path ?? tabs.activeTab?.dra
 const showSettings = ref(false);
 /** 标签页搜索弹窗开关（功能组2-9）：TabBar 右端搜索按钮唤起，激活复用 tabsStore.activate */
 const showTabSearch = ref(false);
+/** 命令面板开关（功能清单#21）：Ctrl+Shift+P 唤起；命令执行回本组件动作闭包 */
+const showCmdPalette = ref(false);
 /** 设置面板打开时落哪一栏：码猫右键菜单直接进「操作」（码猫分组在那里），其余入口默认外观 */
 type SettingsSection = 'appearance' | 'editor' | 'actions' | 'export' | 'about';
 const settingsSection = ref<SettingsSection>('appearance');
@@ -3087,6 +3093,114 @@ function onPetAction(action: 'focus' | 'top' | 'settings') {
   else openSettings('actions');
 }
 
+// ---------- 命令面板（功能清单#21）：命令数据面与动作闭包在同一处注册，杜绝两表漂移 ----------
+// 动作全部复用本组件既有函数（与对应快捷键/菜单同一链路，零重复逻辑）；导出类自带
+// exportingWord 锁与标签类型检查，关标签类内部走脏页确认，无需在此二次判可用性。
+// keywords = 拼音首字母 + 英文同义词，手动声明（零依赖，不引拼音库）。
+const commandEntries: { item: CommandItem; run: () => void }[] = [
+  // —— 文件 ——
+  { item: { id: 'newDoc', group: 'file', labelKey: 'cmd.newDoc', keywords: 'xjwd new doc create' },
+    run: () => newFromTemplate(TEMPLATES[0]) }, // 复用 newFromTemplate（Ctrl+N 同链路）
+  { item: { id: 'newMdKernel', group: 'file', labelKey: 'cmd.newMdKernel', keywords: 'xjmd md doc markdown kernel' },
+    run: () => newKernelFile('md') }, // 复用 newKernelFile（工具栏「新建内核」同链路）
+  { item: { id: 'newMhKernel', group: 'file', labelKey: 'cmd.newMhKernel', keywords: 'xjmh mh doc markhtml kernel' },
+    run: () => newKernelFile('mh') }, // 复用 newKernelFile（工具栏「新建内核」同链路）
+  { item: { id: 'newCodeFile', group: 'file', labelKey: 'cmd.newCodeFile', keywords: 'xjdmwj code file txt new' },
+    run: () => newCodeFile() }, // 复用 newCodeFile（工具栏「新建代码文件」同链路）
+  { item: { id: 'openFile', group: 'file', labelKey: 'cmd.openFile', keywords: 'dkwj open file' },
+    run: () => void openFileByDialog() }, // 复用 openFileByDialog（Ctrl+O 同链路）
+  { item: { id: 'openWorkspace', group: 'file', labelKey: 'cmd.openWorkspace', keywords: 'dkgzq open workspace folder' },
+    run: () => openWorkspace() }, // 复用 openWorkspace（Ctrl+Shift+O 同链路）
+  { item: { id: 'newWorkspace', group: 'file', labelKey: 'cmd.newWorkspace', keywords: 'xjgzq new workspace create' },
+    run: () => void createWorkspace() }, // 复用 createWorkspace（Ctrl+Shift+N 同链路）
+  { item: { id: 'save', group: 'file', labelKey: 'cmd.save', keywords: 'bc save' },
+    run: () => void saveActive() }, // 复用 saveActive（Ctrl+S 同链路）
+  { item: { id: 'saveAs', group: 'file', labelKey: 'cmd.saveAs', keywords: 'lcw save as' },
+    run: () => void saveActiveAs() }, // 复用 saveActiveAs（工具栏「另存为」同链路）
+  { item: { id: 'closeTab', group: 'file', labelKey: 'cmd.closeTab', keywords: 'gbbq close tab' },
+    run: () => { if (tabs.activeTab) void requestCloseTab(tabs.activeTab.id); } }, // 复用 requestCloseTab（Ctrl+W 同链路）
+  { item: { id: 'closeAllTabs', group: 'file', labelKey: 'cmd.closeAllTabs', keywords: 'gbqbbq close all tabs' },
+    run: () => { if (tabs.tabs.length > 0) void requestCloseBatch(tabs.tabs.map((tab) => tab.id)); } }, // 复用 requestCloseBatch（Ctrl+Shift+W 同链路）
+  { item: { id: 'history', group: 'file', labelKey: 'cmd.history', keywords: 'bbbs version history' },
+    run: () => { historyVisible.value = true; } }, // 复用 historyVisible 开关（工具栏「版本历史」同链路）
+  { item: { id: 'wordToMd', group: 'file', labelKey: 'cmd.wordToMd', keywords: 'wordzmd word md convert import' },
+    run: () => openWordConvert('md') }, // 复用 openWordConvert（Ctrl+Shift+M 同链路）
+  { item: { id: 'wordToMh', group: 'file', labelKey: 'cmd.wordToMh', keywords: 'wordzmh word mh convert import' },
+    run: () => openWordConvert('mh') }, // 复用 openWordConvert（Ctrl+Shift+H 同链路）
+  // —— 视图 ——
+  { item: { id: 'modeEdit', group: 'view', labelKey: 'cmd.modeEdit', keywords: 'bsms edit mode' },
+    run: () => setMode('edit') }, // 复用 setMode（Alt+E / 工具栏模式切换同链路）
+  { item: { id: 'modeSplit', group: 'view', labelKey: 'cmd.modeSplit', keywords: 'flms split mode' },
+    run: () => setMode('split') }, // 复用 setMode（Alt+W 同链路）
+  { item: { id: 'modeRead', group: 'view', labelKey: 'cmd.modeRead', keywords: 'ydms read mode' },
+    run: () => setMode('read') }, // 复用 setMode（Alt+R 同链路）
+  { item: { id: 'focusMode', group: 'view', labelKey: 'cmd.focusMode', keywords: 'zzms focus zen' },
+    run: () => onToggleFocusMode() }, // 复用 onToggleFocusMode（工具栏专注模式同链路）
+  { item: { id: 'typewriter', group: 'view', labelKey: 'cmd.typewriter', keywords: 'dzj typewriter mode' },
+    run: () => { void settings.update({ typewriterMode: !settings.settings.typewriterMode }); } }, // 复用 settings.update（Toolbar 打字机开关同一调用）
+  { item: { id: 'readLock', group: 'view', labelKey: 'cmd.readLock', keywords: 'sdyd read lock' },
+    run: () => toggleReadLock() }, // 复用 toggleReadLock（工具栏锁定阅读同链路）
+  { item: { id: 'lineNumbers', group: 'view', labelKey: 'cmd.lineNumbers', keywords: 'xshh line numbers show' },
+    run: () => onToggleLineNumbers() }, // 复用 onToggleLineNumbers（编辑器右键菜单同链路）
+  { item: { id: 'wordWrap', group: 'view', labelKey: 'cmd.wordWrap', keywords: 'zdhx word wrap' },
+    run: () => onToggleWordWrap() }, // 复用 onToggleWordWrap（编辑器右键菜单同链路）
+  { item: { id: 'foldAll', group: 'view', labelKey: 'cmd.foldAll', keywords: 'zdqbbt fold collapse headings' },
+    run: () => onFoldAllHeadings() }, // 复用 onFoldAllHeadings（大纲面板「折叠全部」同链路）
+  { item: { id: 'unfoldAll', group: 'view', labelKey: 'cmd.unfoldAll', keywords: 'zkqbbt unfold expand headings' },
+    run: () => onUnfoldAllHeadings() }, // 复用 onUnfoldAllHeadings（大纲面板「展开全部」同链路）
+  { item: { id: 'toggleSidebar', group: 'view', labelKey: 'cmd.toggleSidebar', keywords: 'cl sidebar toggle tree workbench' },
+    run: () => toggleSidebar() }, // 复用 toggleSidebar（Ctrl+Tab / 工具栏同链路）
+  { item: { id: 'fullscreen', group: 'view', labelKey: 'cmd.fullscreen', keywords: 'qp fullscreen' },
+    run: () => toggleFullscreen() }, // 复用 toggleFullscreen（F11 / 工具栏全屏同链路）
+  // —— 查找 ——
+  { item: { id: 'fileFind', group: 'find', labelKey: 'cmd.fileFind', keywords: 'wjc find file document search' },
+    run: () => openFileFind() }, // 复用 openFileFind（Ctrl+F 同链路）
+  { item: { id: 'globalSearch', group: 'find', labelKey: 'cmd.globalSearch', keywords: 'qjss global search grep all' },
+    run: () => { hubMode.value = 'global'; search.open(); } }, // 复用 search.open 全局搜索（Ctrl+P 同链路）
+  { item: { id: 'tabSearch', group: 'find', labelKey: 'cmd.tabSearch', keywords: 'ssbq search tabs tabbar' },
+    run: () => { showTabSearch.value = true; } }, // 复用 showTabSearch 开关（TabBar 搜索按钮同链路）
+  // —— 编辑 ——
+  { item: { id: 'beautify', group: 'edit', labelKey: 'cmd.beautify', keywords: 'mhmd beautify format markdown' },
+    run: () => beautifyActive() }, // 复用 beautifyActive（Ctrl+Shift+F 同链路）
+  // —— 导出 ——
+  { item: { id: 'exportHtml', group: 'export', labelKey: 'cmd.exportHtml', keywords: 'dchtml export html' },
+    run: () => void doExportHtml() }, // 复用 doExportHtml（工具栏导出 HTML 同链路）
+  { item: { id: 'exportWord', group: 'export', labelKey: 'cmd.exportWord', keywords: 'dcword export word docx' },
+    run: () => void doExportWord() }, // 复用 doExportWord（工具栏导出 Word 同链路）
+  { item: { id: 'exportSingleMd', group: 'export', labelKey: 'cmd.exportSingleMd', keywords: 'dcwjmd export single markdown bundle' },
+    run: () => void doExportSingleMd() }, // 复用 doExportSingleMd（工具栏同链路）
+  { item: { id: 'exportEpub', group: 'export', labelKey: 'cmd.exportEpub', keywords: 'dcepub export epub ebook' },
+    run: () => doExportEpub() }, // 复用 doExportEpub（打开 EPUB 元信息弹窗，工具栏同链路）
+  { item: { id: 'batchExport', group: 'export', labelKey: 'cmd.batchExport', keywords: 'pldc batch export css templates' },
+    run: () => doBatchExport() }, // 复用 doBatchExport（打开批量导出弹窗，工具栏同链路）
+  { item: { id: 'exportPdf', group: 'export', labelKey: 'cmd.exportPdf', keywords: 'dcpdf export pdf' },
+    run: () => void doExportPdf() }, // 复用 doExportPdf（工具栏导出 PDF 同链路）
+  { item: { id: 'exportLongImage', group: 'export', labelKey: 'cmd.exportLongImage', keywords: 'dcct export long image png' },
+    run: () => void doExportLongImage() }, // 复用 doExportLongImage（工具栏导出长图同链路）
+  { item: { id: 'printPdf', group: 'export', labelKey: 'cmd.printPdf', keywords: 'dypdf print pdf' },
+    run: () => void doPrintPdf() }, // 复用 doPrintPdf（工具栏打印 PDF 同链路）
+  // —— 外观 ——
+  { item: { id: 'toggleTheme', group: 'appearance', labelKey: 'cmd.toggleTheme', keywords: 'qhzt toggle theme dark light' },
+    run: () => toggleTheme() }, // 复用 toggleTheme（工具栏深浅切换同链路）
+  { item: { id: 'fontLarger', group: 'appearance', labelKey: 'cmd.fontLarger', keywords: 'dzh font larger zoom in' },
+    run: () => { changeFont(FONT_STEP); toastFontSize(); } }, // 复用 changeFont + toastFontSize（Ctrl+= 同链路）
+  { item: { id: 'fontSmaller', group: 'appearance', labelKey: 'cmd.fontSmaller', keywords: 'xzh font smaller zoom out' },
+    run: () => { changeFont(-FONT_STEP); toastFontSize(); } }, // 复用 changeFont + toastFontSize（Ctrl+- 同链路）
+  { item: { id: 'fontReset', group: 'appearance', labelKey: 'cmd.fontReset', keywords: 'hfzh font reset default' },
+    run: () => resetFont() }, // 复用 resetFont（Ctrl+0 同链路）
+  { item: { id: 'settings', group: 'appearance', labelKey: 'cmd.settings', keywords: 'dksz open settings options' },
+    run: () => openSettings() }, // 复用 openSettings（F1 同链路）
+];
+
+/** 面板数据面：词条键 + 分组 + 关键词（动作不在其上，选中回传 id 再查表执行） */
+const commandItems: CommandItem[] = commandEntries.map((entry) => entry.item);
+
+/** 面板选中回传：先收面板再执行（动作可能再开遮罩弹窗，不叠在面板上）；未登记 id 静默忽略 */
+function onCommandRun(id: string): void {
+  showCmdPalette.value = false;
+  commandEntries.find((entry) => entry.item.id === id)?.run();
+}
+
 function onKeydown(e: KeyboardEvent) {
   const ctrl = e.ctrlKey || e.metaKey;
   // ←/→：同目录同族轮换。正文编辑区有焦点时一律放行（方向键归光标），编辑/分栏态
@@ -3216,10 +3330,28 @@ function onKeydown(e: KeyboardEvent) {
     openFileFind();
     return;
   }
-  if (k === 'p') {
-    e.preventDefault();
-    hubMode.value = 'global'; // Ctrl+P：全局搜索（面板已开时=切到全局模式）
-    search.open();
+  // Ctrl+P / Ctrl+Shift+P：全局搜索 / 命令面板（功能清单#21）。按 e.code 匹配物理
+  // 键位（中文输入法下 e.key 可能异化，同 Shift+F 口径）。坑1 修复点：原实现漏判
+  // shiftKey，Ctrl+Shift+P 会被吞成全局搜索——现在先分流命令面板再回落原语义
+  if (k === 'p' || e.code === 'KeyP') {
+    if (e.shiftKey && !e.altKey) {
+      // Ctrl+Shift+P：命令面板（已开 = 再按一次收起）
+      if (showCmdPalette.value) {
+        e.preventDefault();
+        showCmdPalette.value = false;
+        return;
+      }
+      // 已有遮罩弹窗开着不叠加（对齐上面 Ctrl+Shift+N/O/M/H 的互斥口径）
+      if (document.querySelector('.mask')) return;
+      e.preventDefault();
+      showCmdPalette.value = true;
+      return;
+    }
+    if (!e.shiftKey) {
+      e.preventDefault();
+      hubMode.value = 'global'; // Ctrl+P：全局搜索（面板已开时=切到全局模式；原语义不变）
+      search.open();
+    }
     return;
   }
   // 字号键鼠同源：Ctrl+= 放大一档 / Ctrl+- 缩小一档 / Ctrl+0 回默认，一档 0.5px，与 Ctrl+滚轮同向同量。
@@ -3781,6 +3913,16 @@ watch(() => editor.mode, (m) => {
 
     <!-- 标签页搜索弹窗（功能组2-9）：v-if + visible 双绑（WordConvertDialog 同款挂载惯例） -->
     <TabSearchModal v-if="showTabSearch" :visible="showTabSearch" @close="showTabSearch = false" />
+
+    <!-- 命令面板（功能清单#21）：v-if + visible 双绑（同款挂载惯例）；命令清单由本组件
+         注册，@run 回传 id 在本组件执行动作闭包，面板不自实现动作 -->
+    <CommandPalette
+      v-if="showCmdPalette"
+      :visible="showCmdPalette"
+      :items="commandItems"
+      @close="showCmdPalette = false"
+      @run="onCommandRun"
+    />
 
     <!-- Word 反转「转换操作页面」（R3/R4，§9.2）：sourcePath 预设优先（预览栏一键转入，
          功能组4-14），为空回落 activeTab 推断（菜单入口既有行为） -->
