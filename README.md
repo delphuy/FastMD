@@ -2,11 +2,9 @@
 
 > 本地优先的多引擎文档编辑器 · Rust + Tauri 2.x 外壳 · Vue 3 + Vite + TypeScript + Pinia 前端 · 三编辑内核（Markdown 实时预览 / Markhtml 富文本 / Markcode代码编辑）
 >
-> 纯本地、离线优先、中文原生。文档、图片、配置全部落在本机磁盘，不上云、不登录、不联网。
+> 本地优先、中文原生。文档和设置保存在本机；用户可选择本地图片目录或自行配置图床，更新检查和图床上传需要联网。
 
-**下载安装**：前往 [Releases](https://github.com/gggaiitx/mkdown-site/releases)（当前 v0.7.7）或[官网下载页](https://mkdown.shenco.wang)获取安装包——Windows 为 NSIS 安装包（自带卸载程序，注册到系统「应用与功能」，卸载保留用户数据）；macOS 提供 Apple 芯片 / Intel 双架构 dmg（未签名，首次打开需绕过 Gatekeeper，见 Release 说明）。
-
-![](https://cdn.jsdelivr.net/gh/gggaiitx/mkdown-site@main/site/images/editor-split.png)
+**下载安装**：发布后可从 [FastMD Releases](https://github.com/delphuy/FastMD/releases) 获取安装包。
 
 ## 技术栈
 
@@ -107,6 +105,27 @@ npm run tauri build
 ```
 
 > **注意**：仓库内 `vendor/schemars` 是依赖补丁（修 tauri 链上 schemars 0.8.22 × indexmap 1.9.3 的 E0107），由 `src-tauri/Cargo.toml` 的 `[patch.crates-io]` 引用——**删除会导致编译失败**。
+
+### Windows 便携版构建
+
+在源码工程根目录先构建前端，再显式启用 Tauri 的正式资源协议：
+
+```bash
+npm run build
+cargo build --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol
+```
+
+关闭正在运行的 FastMD 后，用构建出的 EXE 和同架构的 `WebView2Loader.dll` 更新工作区的 `portable/`（保留已有 `fastmd-data/`）：
+
+```bash
+node scripts/prepare-portable.mjs <fastmd.exe的路径> <WebView2Loader.dll的路径>
+```
+
+脚本会检查二进制架构，并将 EXE 文件设为普通完整性，避免项目目录被标为低完整性时，程序无法写入下载等普通目录。Windows 的完整性限制仍会影响复制到其他低完整性目录后的文件；这种情况需要在目标位置重新设置程序文件的完整性。目标 Windows 仍需安装 WebView2 Runtime。
+
+不要把直接执行 `cargo build --release` 得到的 EXE 当作便携版：缺少 `tauri/custom-protocol` 时不会内嵌前端，程序会尝试连接开发服务器 `localhost:1420`。
+
+本机 Windows GNU 工具链可能因测试程序的 Windows 清单缺少 Common Controls v6 而以 `0xc0000139` 退出。运行 `cargo test` 前，可仅在当前测试进程环境中设置 `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER` 为 `python ../scripts/test-rust-windows.py`；该运行器在临时副本中补齐测试清单，不修改发行程序。测试结束后清除该环境变量，以免影响 `cargo run`。
 
 ### macOS 构建
 

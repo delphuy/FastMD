@@ -31,8 +31,8 @@ pub struct DownloadProgress {
 }
 
 const RELEASES_API: &str =
-    "https://api.github.com/repos/gggaiitx/mkdown-site/releases/latest";
-const RELEASES_PAGE: &str = "https://github.com/gggaiitx/mkdown-site/releases";
+    "https://api.github.com/repos/delphuy/FastMD/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/delphuy/FastMD/releases";
 
 /// HTTP 非 2xx 按状态码分类（P2-11）：4xx = 地址/参数问题（InvalidArg），
 /// 5xx = 服务端故障（Io）。旧代码一律映射 InvalidArg，服务端抖动被误报成参数错误。
@@ -384,8 +384,8 @@ mod tests {
     #[test]
     fn download_url_whitelist_accepts_github_official_hosts() {
         let ok = [
-            "https://github.com/gggaiitx/mkdown-site/releases/download/v0.5.5/Mkdown_0.5.5_x64-setup.exe",
-            "https://objects.githubusercontent.com/gh/gggaiitx/mkdown-site/x.exe",
+            "https://github.com/delphuy/FastMD/releases/download/v1.0.0/FastMD-setup.exe",
+            "https://objects.githubusercontent.com/gh/delphuy/FastMD/x.exe",
             "https://GITHUB.COM/x", // scheme/host 大小写不敏感
         ];
         for u in ok {

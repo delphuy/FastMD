@@ -6,7 +6,7 @@ import { call, IpcError } from '../api/ipc';
 export type UpdateState = 'idle' | 'checking' | 'available' | 'uptodate' | 'error';
 export type DownloadState = 'idle' | 'downloading' | 'downloaded' | 'error';
 
-const RELEASES_PAGE = 'https://github.com/gggaiitx/mkdown-site/releases';
+const RELEASES_PAGE = 'https://github.com/delphuy/FastMD/releases';
 
 /**
  * 会话内检测结果备忘：仅在同一次运行中避免组件重挂载（如 HMR）重复请求，

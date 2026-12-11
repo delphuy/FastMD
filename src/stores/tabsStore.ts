@@ -248,13 +248,13 @@ export const useTabsStore = defineStore('tabs', {
       const tab = this.tabs.find((t) => t.id === id);
       if (!tab || isPreviewKind(tab.kind)) return;
       tab.content = content;
-      tab.isDirty = !sameText(content, tab.savedContent);
+      tab.isDirty = (!tab.path && content.length > 0) || !sameText(content, tab.savedContent);
     },
     markSaved(id: string, content: string) {
       const tab = this.tabs.find((t) => t.id === id);
       if (!tab) return;
       tab.savedContent = content;
-      tab.isDirty = false;
+      tab.isDirty = !sameText(tab.content, content);
     },
     /** 刷新标签（重读磁盘，丢弃未保存修改——脏页由调用方先行确认）。
      *  文本类：read_file 覆盖 content/savedContent，编辑器经 modelValue 外部变更链路回写；

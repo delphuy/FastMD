@@ -74,6 +74,7 @@ import {
   applyActiveTabMode,
   startSessionSnapshot,
   flushSessionSnapshot,
+  resumeSessionSnapshot,
 } from '../utils/sessionSnapshot';
 import { listDocVersions, getDocVersion, saveDocVersion } from '../api/historyApi';
 import type { OutlineItem } from '../stores/editorStore';
@@ -120,6 +121,9 @@ import type { BlockFormatKind } from '../utils/mdLineFormat';
 import { expandReplacement, findMatchAt, replaceAll, type FindOptions, type ReplaceRequest } from '../utils/mdReplace';
 import { TEMPLATES, type MdTemplate } from '../utils/markdownTemplate';
 import { debounce } from '../utils/common';
+import { queueDocumentSave, saveTabsForClose } from '../utils/documentSaveQueue';
+import { archiveFleetingNote } from '../utils/archiveFleeting';
+import { resolveHistoryTarget, restoreHistorySafely } from '../utils/restoreHistory';
 import { isPathInside, isWinStylePath, joinPath, joinRelPath } from '../utils/pathJoin';
 import { effectiveAppearance, normalizeFolderKey, setFolderAppearanceContext } from '../utils/folderAppearance';
 import { useI18n } from '../i18n';
@@ -178,7 +182,7 @@ function openSettings(section: SettingsSection = 'appearance') {
 }
 
 /** 顶栏 GitHub 入口：用系统默认浏览器打开仓库 */
-const GITHUB_URL = 'https://github.com/gggaiitx/mkdown-site';
+const GITHUB_URL = 'https://github.com/delphuy/FastMD';
 function openGithub() {
   void openUrl(GITHUB_URL).catch(() => {
     /* open_url 失败（无默认浏览器等）静默忽略，仓库链接已可手动复制 */
@@ -186,7 +190,7 @@ function openGithub() {
 }
 
 /** 顶栏「更新」入口：打开对应 Release 页（有更新时指向最新 Release，否则指向发布列表） */
-const GITHUB_RELEASES = 'https://github.com/gggaiitx/mkdown-site/releases';
+const GITHUB_RELEASES = 'https://github.com/delphuy/FastMD/releases';
 function openReleases(url: string) {
   void openUrl(url || GITHUB_RELEASES).catch(() => {
     /* 失败时静默忽略 */
@@ -933,24 +937,24 @@ function resolveJoin(baseDir: string, rel: string): string {
  *  routeByType 误交系统默认程序。锚点/查询串仅剥除（跨文档锚点定位不做）。 */
 async function onOpenDoc(href: string) {
   const tab = tabs.activeTab;
-  const baseDir = tab?.path ? tab.path.replace(/[\\/][^\\/]*$/, '') : null;
-  if (!baseDir) {
-    editor.showToast(t('workbench.toast.docLinkNoBase'), 'error');
-    return;
-  }
-  let raw = href;
+  const docPath = tab?.path ?? tab?.draftPath;
+  const baseDir = docPath ? docPath.replace(/[\\/][^\\/]*$/, '') : null;
+  let raw = href.split('#')[0].split('?')[0];
   try {
     raw = decodeURIComponent(raw);
   } catch {
     /* 含裸 % 等非法编码时保留原样 */
   }
-  raw = raw.split('#')[0].split('?')[0];
   if (!raw) return;
-  const abs =
-    /^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith('\\\\') || raw.startsWith('/')
-      ? raw
-      : resolveJoin(baseDir, raw);
+  const absolute = /^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith('\\\\') || raw.startsWith('/');
+  if (!absolute && !baseDir) {
+    editor.showToast(t('workbench.toast.docLinkNoBase'), 'error');
+    return;
+  }
+  const abs = absolute ? raw : resolveJoin(baseDir!, raw);
   try {
+    // 用户主动点击文件链接时授权目标目录；会话重启后仍可打开跨目录链接。
+    await allowAssetDir(parentDirOf(abs));
     await getFileMeta(abs);
   } catch {
     editor.showToast(t('workbench.toast.docLinkMiss', { path: abs }), 'error');
@@ -1054,31 +1058,40 @@ function saveErrKind(err: unknown): 'encoding' | 'other' {
 }
 
 // ---------- 保存流水线 ----------
-async function saveActive(): Promise<void> {
+async function saveActive(): Promise<boolean> {
   const tab = tabs.activeTab;
-  if (!tab || editor.saving) return;
+  if (!tab) return false;
+  return saveTab(tab);
+}
+
+async function saveTab(tab: DocumentTab): Promise<boolean> {
   // 预览标签（docx/xlsx/图片）没有文本内容，写入会毁掉原文件——硬性拦截
-  if (tabs.activeIsPreview) {
+  if (isPreviewKind(tab.kind)) {
     editor.showToast(t('workbench.toast.previewReadonlySave'), 'info');
-    return;
+    return false;
   }
   if (!tab.path) {
-    await saveActiveAs();
-    return;
+    return (await saveTabAs(tab)) !== null && !tab.isDirty;
   }
   editor.saving = true;
   try {
     // 按标签记录的原编码回写：GBK / UTF-16 文档同样能就地保存，
     // 只有「目标编码表示不了正文」（如 GBK 里写 emoji）才由后端拒绝并说明原因
-    await writeFileAtomic(tab.path, tab.content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
-    tabs.markSaved(tab.id, tab.content);
-    // 版本留档（坑12）：手动保存的实质变更留一版；留档失败不阻塞保存主流程
-    void retainVersion(tab.id, tab.path, tab.content, true);
+    await queueDocumentSave(tab.id, async () => {
+      const path = tab.path;
+      if (!path) throw new Error(t('workbench.toast.savePathMissing'));
+      const content = tab.content;
+      await writeFileAtomic(path, content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
+      tabs.markSaved(tab.id, content);
+      void retainVersion(tab.id, path, content, true);
+    });
     pet.notifySaved(false);
-    editor.showToast(t('workbench.toast.saved', { name: baseName(tab.path) }), 'success');
+    editor.showToast(t('workbench.toast.saved', { name: baseName(tab.path!) }), 'success');
+    return !tab.isDirty;
   } catch (err) {
     pet.notifySaveError(saveErrKind(err));
     editor.showToast(t('workbench.toast.saveFailed', { msg: saveErrorText(err) }), 'error');
+    return false;
   } finally {
     editor.saving = false;
   }
@@ -1102,6 +1115,10 @@ function isInWorkspace(path: string): boolean {
 async function saveActiveAs(): Promise<string | null> {
   const tab = tabs.activeTab;
   if (!tab) return null;
+  return saveTabAs(tab);
+}
+
+async function saveTabAs(tab: DocumentTab): Promise<string | null> {
   try {
     const ext = defaultSaveExt(tab.title, tab.kind);
     const p = await pickSaveTarget(
@@ -1111,19 +1128,22 @@ async function saveActiveAs(): Promise<string | null> {
       tab.path ? parentDirOf(tab.path) : '',
     );
     if (!p) return null;
-    const res = await saveTextAt(p, tab.content);
-    const newTitle = res.path.split(/[\\/]/).pop() ?? tab.title;
-    tabs.updateTab(tab.id, {
-      path: res.path,
-      title: newTitle,
-      // 另存成的类型可能与原标签不同（.md 存成 .txt），引擎按新扩展名重算
-      kind: textKindOf(res.path),
-      encoding: 'utf-8',
-      hadBom: false,
-      isUtf8: true,
-      hadDecodeErrors: false, // 另存为按纯 UTF-8 落盘：不可解码的原始字节已经不在
+    const res = await queueDocumentSave(tab.id, async () => {
+      const content = tab.content;
+      const res = await saveTextAt(p, content);
+      tabs.updateTab(tab.id, {
+        path: res.path,
+        title: res.path.split(/[\\/]/).pop() ?? tab.title,
+        kind: textKindOf(res.path),
+        encoding: 'utf-8',
+        hadBom: false,
+        isUtf8: true,
+        hadDecodeErrors: false,
+      });
+      tabs.markSaved(tab.id, content);
+      return res;
     });
-    tabs.markSaved(tab.id, tab.content);
+    const newTitle = res.path.split(/[\\/]/).pop() ?? tab.title;
     pet.notifySaved(false);
     // 另存进当前工作区：目录树是打开工作区时的快照，不回读就看不到刚写下的新文件
     //（expandTo 只改展开态，不会凭空长出节点）。刷新失败不该盖掉「已保存」的事实，静默忽略
@@ -1147,11 +1167,21 @@ async function saveActiveAs(): Promise<string | null> {
 // ---------- 版本历史留存（功能组3-11，坑12） ----------
 /** 弹窗开关（v-if 懒挂载，WordConvertDialog 同款惯例） */
 const historyVisible = ref(false);
+const historyTabId = ref<string | null>(null);
+const historyPath = ref('');
 /** 工具栏入口可用：活动标签是已落盘的文本类（未保存/预览标签无历史语义） */
 const historyAvailable = computed(() => {
   const tab = tabs.activeTab;
   return !!tab?.path && !tabs.activeIsPreview;
 });
+function openHistory(): void {
+  if (historyVisible.value) return;
+  const tab = tabs.activeTab;
+  if (!tab?.path || isPreviewKind(tab.kind)) return;
+  historyTabId.value = tab.id;
+  historyPath.value = tab.path;
+  historyVisible.value = true;
+}
 
 // ---------- 闪念（功能清单#22） ----------
 /** 抽屉开关（v-if 懒挂载 + 懒加载数据，启动零 IPC） */
@@ -1168,9 +1198,16 @@ async function onFleetingArchive(note: FleetingNote) {
     editor.showToast(t('fleeting.noActiveDoc'), 'error');
     return;
   }
-  engineRef.value?.insert(note.text);
+  if (!engineEditable()) return;
+  const engine = engineRef.value;
   try {
-    await fleetingStore.remove(note.id);
+    const inserted = await archiveFleetingNote(
+      note.text,
+      engine ? (text) => engine.insert(text) : null,
+      () => tab.content,
+      () => fleetingStore.remove(note.id),
+    );
+    if (!inserted) editor.showToast(t('fleeting.saveFailed'), 'error');
   } catch {
     editor.showToast(t('fleeting.saveFailed'), 'error');
   }
@@ -1217,17 +1254,23 @@ async function retainVersion(id: string, path: string, content: string, manual: 
 /** 一键恢复（坑12）：恢复前必先把当前内容快照成新版——无条件执行，不受
  *  versionHistoryEnabled 约束（恢复是显式动作，快照是它的撤销退路）。
  *  随后按常规 markDirty → saveActive 走保存流水线：编码/BOM 语义与留档钩子照常生效 */
-async function onHistoryRestore(content: string): Promise<void> {
-  const tab = tabs.activeTab;
-  if (!tab?.path) return;
-  try {
-    await saveDocVersion(tab.path, tab.content);
-  } catch {
-    // 快照失败不拦截恢复：恢复是主诉求，用户仍可从更早版本找回
+async function onHistoryRestore(payload: { tabId: string; path: string; content: string }): Promise<void> {
+  const tab = resolveHistoryTarget(tabs.tabs, payload.tabId, payload.path);
+  if (!tab?.path) {
+    editor.showToast(t('history.restoreFailed'), 'error');
+    return;
   }
-  tabs.markDirty(tab.id, content);
-  await saveActive();
-  editor.showToast(t('workbench.toast.historyRestored'), 'success');
+  const path = tab.path;
+  const restored = await restoreHistorySafely(
+    payload.content,
+    () => tab.content,
+    (value) => tabs.markDirty(tab.id, value),
+    (value) => saveDocVersion(path, value),
+    () => saveTab(tab),
+    () => resolveHistoryTarget(tabs.tabs, tab.id, path) === tab,
+  );
+  if (restored) editor.showToast(t('workbench.toast.historyRestored'), 'success');
+  else editor.showToast(t('history.restoreFailed'), 'error');
 }
 
 // 自动保存（P1-9）：内容停顿后落盘
@@ -1241,12 +1284,18 @@ const autoSaveTick = debounce(
     if (tabs.activeId !== id) return;
     void (async () => {
       try {
-        await writeFileAtomic(tab.path as string, content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
-        tabs.markSaved(id, content);
-        void retainVersion(id, tab.path as string, content, false);
+        const savedPath = await queueDocumentSave(id, async () => {
+          if (!tab.path || !tab.isDirty || tab.content !== content) return null;
+          const path = tab.path;
+          await writeFileAtomic(path, content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
+          tabs.markSaved(id, content);
+          void retainVersion(id, path, content, false);
+          return path;
+        });
+        if (!savedPath) return;
         autoSaveFailed.delete(id); // 保存成功：重置，下次失败可再次提示
         pet.notifySaved(true);
-        editor.showToast(t('workbench.toast.autoSaved', { name: baseName(tab.path as string) }), 'info');
+        editor.showToast(t('workbench.toast.autoSaved', { name: baseName(savedPath) }), 'info');
       } catch (err) {
         if (autoSaveFailed.has(id)) return; // 本编辑周期已提示过：静默等下次停顿重试
         autoSaveFailed.add(id);
@@ -1303,19 +1352,7 @@ async function confirmCloseTab(discard: boolean) {
     return;
   }
   const tab = tabs.tabs.find((t) => t.id === id);
-  if (tab?.isDirty && tab.path) {
-    // 先尝试保存再关闭；写盘失败（文件被锁/只读/被删/编码表示不了）时提示并保留标签——
-    // 若静默吞错照常关闭，未保存内容随"关标签 + 标记干净 + 快照剔除"三通道丢失（P1-13）
-    try {
-      await writeFileAtomic(tab.path, tab.content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
-      tabs.markSaved(id, tab.content); // 仅在写盘成功后标记已保存
-      pet.notifySaved(false);
-    } catch (err) {
-      pet.notifySaveError(saveErrKind(err));
-      editor.showToast(t('workbench.toast.saveFailed', { msg: saveErrorText(err) }), 'error');
-      return; // 中止关闭：标签保留，用户可重试或另存
-    }
-  }
+  if (tab && !(await saveTabsForClose([tab], saveTab))) return;
   await tabs.closeTab(id, () => true);
 }
 
@@ -1323,19 +1360,8 @@ async function confirmCloseBatch(save: boolean) {
   const ids = closeConfirm.value.batchIds ?? [];
   closeConfirm.value = { visible: false, tabId: null, batchIds: null };
   if (save) {
-    for (const id of ids) {
-      const tab = tabs.tabs.find((t) => t.id === id);
-      if (tab?.isDirty && tab.path) {
-        // 任一变失败 → 提示并中止整批关闭（已落盘的标记已生效，未保存的标签保留）
-        try {
-          await writeFileAtomic(tab.path, tab.content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
-          tabs.markSaved(id, tab.content); // 仅在写盘成功后标记已保存
-        } catch (err) {
-          editor.showToast(t('workbench.toast.saveFailed', { msg: saveErrorText(err) }), 'error');
-          return;
-        }
-      }
-    }
+    const closing = tabs.tabs.filter((tab) => ids.includes(tab.id));
+    if (!(await saveTabsForClose(closing, saveTab))) return;
   }
   await tabs.closeTabsBatch(ids);
 }
@@ -3149,7 +3175,7 @@ const commandEntries: { item: CommandItem; run: () => void }[] = [
   { item: { id: 'closeAllTabs', group: 'file', labelKey: 'cmd.closeAllTabs', keywords: 'gbqbbq close all tabs' },
     run: () => { if (tabs.tabs.length > 0) void requestCloseBatch(tabs.tabs.map((tab) => tab.id)); } }, // 复用 requestCloseBatch（Ctrl+Shift+W 同链路）
   { item: { id: 'history', group: 'file', labelKey: 'cmd.history', keywords: 'bbbs version history' },
-    run: () => { historyVisible.value = true; } }, // 复用 historyVisible 开关（工具栏「版本历史」同链路）
+    run: openHistory },
   { item: { id: 'fleeting', group: 'file', labelKey: 'cmd.fleeting', keywords: 'sl fleeting note quick capture' },
     run: () => { fleetingVisible.value = true; } }, // 复用 fleetingVisible 开关（工具栏「闪念」同链路）
   { item: { id: 'wordToMd', group: 'file', labelKey: 'cmd.wordToMd', keywords: 'wordzmd word md convert import' },
@@ -3434,8 +3460,19 @@ async function confirmCloseWindow(action: 'discard' | 'cancel') {
   }
   forceClose = true;
   // 用户已明确放弃脏草稿：快照剔除脏页后再落盘，防止"已放弃的内容"重启后还魂
-  await flushSessionSnapshot({ dropDirty: true });
-  await getCurrentWebviewWindow().destroy();
+  if (!(await flushSessionSnapshot({ dropDirty: true }))) {
+    forceClose = false;
+    resumeSessionSnapshot();
+    editor.showToast(t('workbench.toast.sessionSnapshotFailed'), 'error');
+    return;
+  }
+  try {
+    await getCurrentWebviewWindow().destroy();
+  } catch (err) {
+    forceClose = false;
+    resumeSessionSnapshot();
+    throw err;
+  }
 }
 
 /** 关窗口确认（对话框承诺"保存全部并退出"，P1-1）：先遍历全部可保存脏标签
@@ -3443,16 +3480,8 @@ async function confirmCloseWindow(action: 'discard' | 'cancel') {
  *  标签与草稿俱在，用户可改用单标签保存/另存处理）；全部成功后再走丢弃路径关闭。 */
 async function confirmCloseWindowSaveAll() {
   closeConfirm.value = { visible: false, tabId: null, batchIds: null };
-  for (const tab of tabs.tabs) {
-    if (!tab.isDirty || !tab.path) continue;
-    try {
-      await writeFileAtomic(tab.path, tab.content, tab.hadBom, tab.encoding, tab.hadDecodeErrors);
-      tabs.markSaved(tab.id, tab.content);
-    } catch (err) {
-      editor.showToast(t('workbench.toast.saveFailed', { msg: saveErrorText(err) }), 'error');
-      return; // 中止关闭：不调 confirmCloseWindow，草稿快照也不剔除
-    }
-  }
+  if (!(await saveTabsForClose([...tabs.tabs], saveTab))) return;
+  if (tabs.dirtyCount > 0) return;
   await confirmCloseWindow('discard');
 }
 
@@ -3688,7 +3717,7 @@ watch(() => editor.mode, (m) => {
       @new-code="newCodeFile"
       @save="saveActive"
       @save-as="saveActiveAs"
-      @history="historyVisible = true"
+      @history="openHistory"
       @fleeting="fleetingVisible = true"
       @set-mode="setMode"
       @toggle-read-lock="toggleReadLock"
@@ -3810,6 +3839,7 @@ watch(() => editor.mode, (m) => {
                   :smart-paste-html="settings.settings.smartPasteHtml"
                   :scroll-sync="settings.settings.scrollSync"
                   :doc-path="mdEditorDocPath"
+                  :document-key="tabs.activeTab?.id"
                   :language="settings.settings.language"
                   editor-id="fastmd-editor"
                   @update:model-value="onMdContentChange"
@@ -3982,7 +4012,8 @@ watch(() => editor.mode, (m) => {
     <VersionHistoryDialog
       v-if="historyVisible"
       :visible="historyVisible"
-      :path="tabs.activeTab?.path ?? ''"
+      :path="historyPath"
+      :tab-id="historyTabId ?? ''"
       @close="historyVisible = false"
       @restore="onHistoryRestore"
     />

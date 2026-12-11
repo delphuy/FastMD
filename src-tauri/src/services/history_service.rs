@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::AppHandle;
@@ -11,6 +12,8 @@ use crate::services::settings_service;
 
 const HISTORY_DIR: &str = "history";
 const INDEX_FILE: &str = "index.json";
+// 索引的读、修改和提交是一个事务，同一进程内的历史操作统一串行。
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 
 fn log_warn(msg: String) {
     eprintln!("[fastmd][warn] {msg}");
@@ -69,6 +72,16 @@ fn save_index(dir: &Path, index: &[DocVersionMeta]) -> AppResult<()> {
     fs_service::write_atomic(&index_path(dir), &json)
 }
 
+/// 写操作遇到损坏或无法读取的索引时拒绝覆盖，保留现场供恢复。
+fn load_index_for_update(dir: &Path) -> AppResult<Vec<DocVersionMeta>> {
+    match fs::read_to_string(index_path(dir)) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map_err(|e| AppError::Encoding(format!("版本索引损坏，已保留原文件: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// 超上限淘汰：新版在前排序，从最旧端找**未锁定**条目淘汰，直到不超上限；
 /// 剩下的全部锁定时不再硬删（锁定优先于上限，坑12）
 fn evict_oldest(mut index: Vec<DocVersionMeta>, max: usize) -> (Vec<DocVersionMeta>, Vec<String>) {
@@ -98,12 +111,14 @@ fn remove_snapshot(dir: &Path, id: &str) {
 // ---------- 纯逻辑核心（目录由调用方给：单测用 tempdir，命令层给 app_config_dir） ----------
 
 fn list_at(base: &Path, hash: &str) -> Vec<DocVersionMeta> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut index = load_index(&doc_dir(base, hash));
     index.sort_by_key(|m| std::cmp::Reverse(m.saved_at_ms));
     index
 }
 
 fn get_at(base: &Path, hash: &str, id: &str) -> AppResult<DocVersionContent> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = doc_dir(base, hash);
     let index = load_index(&dir);
     let meta = index
@@ -127,11 +142,14 @@ fn save_at(
     now_ms: i64,
     max: usize,
 ) -> AppResult<DocVersionMeta> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = doc_dir(base, hash);
     fs::create_dir_all(&dir)?;
-    let index = load_index(&dir);
+    let index = load_index_for_update(&dir)?;
     let mut id = now_ms;
-    while index.iter().any(|m| m.id == id.to_string()) {
+    while index.iter().any(|m| m.id == id.to_string())
+        || dir.join(snapshot_file(&id.to_string())).exists()
+    {
         id += 1;
     }
     let meta = DocVersionMeta {
@@ -144,38 +162,41 @@ fn save_at(
     let mut index = index;
     index.push(meta.clone());
     let (kept, evicted) = evict_oldest(index, max);
+    save_index(&dir, &kept)?;
     for eid in &evicted {
         remove_snapshot(&dir, eid);
     }
-    save_index(&dir, &kept)?;
     Ok(meta)
 }
 
 fn delete_at(base: &Path, hash: &str, id: &str) -> AppResult<()> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = doc_dir(base, hash);
-    let index = load_index(&dir);
+    let index = load_index_for_update(&dir)?;
     if !index.iter().any(|m| m.id == id) {
         return Err(AppError::NotFound(format!("版本不存在: {id}")));
     }
     let kept: Vec<DocVersionMeta> = index.into_iter().filter(|m| m.id != id).collect();
+    save_index(&dir, &kept)?;
     remove_snapshot(&dir, id);
-    save_index(&dir, &kept)
+    Ok(())
 }
 
 fn prune_at(base: &Path, hash: &str, max: usize) -> AppResult<()> {
+    let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = doc_dir(base, hash);
-    let (kept, evicted) = evict_oldest(load_index(&dir), max);
+    let (kept, evicted) = evict_oldest(load_index_for_update(&dir)?, max);
+    save_index(&dir, &kept)?;
     for eid in &evicted {
         remove_snapshot(&dir, eid);
     }
-    save_index(&dir, &kept)
+    Ok(())
 }
 
 // ---------- AppHandle 壳（命令层调用；存储策略同 session.json：应用内部数据目录，无需授权白名单） ----------
 
 fn history_dir(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = crate::services::paths_service::app_data_dir(app)?
-        .join(HISTORY_DIR);
+    let dir = crate::services::paths_service::app_data_dir(app)?.join(HISTORY_DIR);
     Ok(dir)
 }
 
@@ -224,6 +245,34 @@ pub fn prune(app: &AppHandle, doc_path: &str) -> AppResult<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn 并发写入保留全部版本() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().to_path_buf();
+        let handles: Vec<_> = (0..16)
+            .map(|i| {
+                let base = base.clone();
+                std::thread::spawn(move || {
+                    save_at(&base, "same", &format!("版本{i}"), 1000, 30).unwrap()
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        assert_eq!(list_at(&base, "same").len(), 16, "并发留档不得丢版本");
+    }
+
+    #[test]
+    fn 索引损坏时拒绝覆盖() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = doc_dir(tmp.path(), "broken");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(index_path(&dir), "损坏的索引").unwrap();
+        assert!(save_at(tmp.path(), "broken", "内容", 1000, 30).is_err());
+        assert_eq!(fs::read_to_string(index_path(&dir)).unwrap(), "损坏的索引");
+    }
+
     /// 覆盖口径：index.json 新版在前；淘汰只吃最旧未锁定；同毫秒碰撞 +1；
     /// 删除不存在的版本报 NOT_FOUND；char_count 按字符数（中文 1 字算 1）
     #[test]
@@ -232,7 +281,10 @@ mod tests {
         let b = path_hash("D:\\资料\\笔记.md");
         assert_eq!(a, b, "同路径哈希必须稳定");
         assert_eq!(a.len(), 16);
-        assert!(a.chars().all(|c| c.is_ascii_hexdigit()), "只产生十六进制字符");
+        assert!(
+            a.chars().all(|c| c.is_ascii_hexdigit()),
+            "只产生十六进制字符"
+        );
         assert_ne!(path_hash("D:\\a.md"), path_hash("D:\\b.md"));
         // 前缀文档不串档：D:\work 不能撞上 D:\workshop
         assert_ne!(path_hash("D:\\work"), path_hash("D:\\workshop"));

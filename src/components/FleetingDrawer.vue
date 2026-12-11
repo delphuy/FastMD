@@ -48,11 +48,13 @@ async function load() {
   }
 }
 
-async function onAdd(text: string) {
+async function onAdd(text: string): Promise<boolean> {
   try {
     await fleeting.add(text);
+    return true;
   } catch {
     editor.showToast(t('fleeting.saveFailed'), 'error');
+    return false;
   }
 }
 
@@ -131,7 +133,7 @@ function onMaskClick() {
       </div>
 
       <div class="body">
-        <FleetingQuickCapture ref="captureRef" @save="onAdd" />
+        <FleetingQuickCapture ref="captureRef" :save="onAdd" />
 
         <div v-if="fleeting.loading" class="state loading"><span class="spin" /></div>
 

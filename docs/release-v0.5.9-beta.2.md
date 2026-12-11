@@ -21,4 +21,4 @@ Beta 版，两项内核层改动：三个编辑内核改为常驻（切标签不
 
 - Windows：NSIS 安装包（自动注册到「*应用与功能*」，卸载保留用户数据）
 - macOS：Apple 芯片 / Intel 双架构 dmg（未签名，首次打开需绕过 Gatekeeper）
-- 详见 https://github.com/gggaiitx/mkdown-site/releases/tag/v0.5.9-beta.2
+- 详见 https://github.com/delphuy/FastMD/releases

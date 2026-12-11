@@ -19,7 +19,7 @@ import {
   ExternalLink, FileCode2, FilePlus2, FileText, FolderOpen, FolderPlus, PanelLeftOpen, PenLine, Search,
 } from '@lucide/vue';
 import pkg from '../../package.json';
-import { getFileMeta, openUrl, readFile, revealInExplorer } from '../api/fileApi';
+import { getFileMeta, readFile, revealInExplorer } from '../api/fileApi';
 import type { WorkspaceNode } from '../api/types';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { useI18n } from '../i18n';
@@ -1010,8 +1010,6 @@ const barPct = (n: number) => (n === 0 ? 4 : 12 + (n / maxDay.value) * 88);
 
 // ---------------- 页脚版本 ----------------
 const version = computed(() => currentVersion.value || pkg.version);
-const SHENCO_URL = 'https://shenco.wang';
-const openShenco = () => void openUrl(SHENCO_URL).catch(() => undefined);
 const versionNote = computed(() => {
   switch (updateState.value) {
     case 'uptodate': return t('welcome.desk.upToDate');
@@ -1532,30 +1530,6 @@ const versionNote = computed(() => {
           </main>
       </div>
       <footer class="foot">
-        <a
-          class="foot-design"
-          :href="SHENCO_URL"
-          @click.prevent="openShenco"
-        >
-          <svg class="foot-design-ic" viewBox="0 0 16 16" aria-hidden="true">
-            <defs>
-              <linearGradient id="footShencoStar" x1="2" y1="1" x2="15" y2="15" gradientUnits="userSpaceOnUse">
-                <stop class="st-a" offset="0" />
-                <stop class="st-b" offset="1" />
-              </linearGradient>
-            </defs>
-            <path
-              d="M8 1.2c.5 3.1 1.9 4.5 5 5-3.1.5-4.5 1.9-5 5-.5-3.1-1.9-4.5-5-5 3.1-.5 4.5-1.9 5-5Z"
-              fill="url(#footShencoStar)"
-            />
-            <path
-              d="M13.2 10.9c.2 1.25.75 1.8 2 2-1.25.2-1.8.75-2 2-.2-1.25-.75-1.8-2-2 1.25-.2 1.8-.75 2-2Z"
-              class="st-mini"
-              fill="url(#footShencoStar)"
-            />
-          </svg>
-          <span class="foot-design-txt">Design by Shenco</span>
-        </a>
         <span class="foot-status">
           <i class="ok-dot" />
           <span class="foot-ver">v{{ version }}<template v-if="versionNote"> · {{ versionNote }}</template></span>

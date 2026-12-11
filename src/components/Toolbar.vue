@@ -771,7 +771,7 @@ function onDocKeydown(e: KeyboardEvent) {
     </button>
     <a
       class="tb-btn tb-btn--icon tb-github"
-      href="https://github.com/gggaiitx/mkdown-site"
+      href="https://github.com/delphuy/FastMD"
       target="_blank"
       rel="noopener noreferrer"
       v-tip="t('toolbar.githubRepo')"

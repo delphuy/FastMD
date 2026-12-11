@@ -81,12 +81,11 @@ pub async fn log_renderer_error(
         fs::create_dir_all(&dir)?;
         let path = dir.join("renderer.log");
         // 轮转：超限就把现值改名成 .1（覆盖上一代），日志总量恒定在 ~2MB
-        if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_LOG_BYTES {
-            if fs::rename(&path, dir.join("renderer.1.log")).is_err() {
-                // 旧文件被占用/权限不足时轮转不了：退化成清空当前文件，
-                // 宁可丢历史，也不让日志无限增长（下次启动通常就能正常轮转）
-                let _ = OpenOptions::new().write(true).truncate(true).open(&path);
-            }
+        if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_LOG_BYTES
+            && fs::rename(&path, dir.join("renderer.1.log")).is_err() {
+            // 旧文件被占用/权限不足时轮转不了：退化成清空当前文件，
+            // 宁可丢历史，也不让日志无限增长（下次启动通常就能正常轮转）
+            let _ = OpenOptions::new().write(true).truncate(true).open(&path);
         }
         let mut f = OpenOptions::new().create(true).append(true).open(&path)?;
         let ts = ts.unwrap_or_else(|| {

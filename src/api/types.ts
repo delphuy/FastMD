@@ -277,6 +277,8 @@ export interface AppSettings {
   smartPasteHtml: boolean;
   /** 图片压缩质量（功能组5-20，1~100，后端 save 时夹紧）：jpg/webp Canvas 重编码档位 */
   imageCompressQuality?: number;
+  /** 兼容已安装版本的图床配置。 */
+  imageHost?: Record<string, unknown>;
   /** 文件夹独立外观（功能清单#25）：目录键（小写、去尾部分隔符，见
    *  utils/folderAppearance.ts 的 normalizeFolderKey）→ 该目录的覆盖条目。
    *  与 Rust 侧 models.rs 的 FolderAppearance 互为镜像；空键条目由后端 save 过滤。

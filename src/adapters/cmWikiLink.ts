@@ -13,7 +13,7 @@
  * 围栏代码块 / 行内反引号内不装饰、不响应：按 @lezer/markdown 语法树
  * （节点名含 Code/Comment/HTML*）排除；补全源只在 `[[名字` 输入相（无 | #）触发。
  */
-import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorState, type Extension, type Range } from '@codemirror/state';
@@ -136,7 +136,7 @@ const wikiMarkPlugin = ViewPlugin.fromClass(
 
 /** `[[名字` 相触发的工作区 .md 补全（候选 = 文件基名剥 .md，短路径优先）。
  *  开始输入显示文本（|）或锚点（#）后即退出，只补名字段。 */
-function wikiCompletionSource(ctx: CompletionContext): CompletionResult | null {
+export function wikiCompletionSource(ctx: CompletionContext): CompletionResult | null {
   const textBefore = ctx.state.sliceDoc(Math.max(0, ctx.pos - 200), ctx.pos);
   const m = /\[\[([^\[\]\n|#]*)$/.exec(textBefore);
   if (!m) return null;
@@ -219,11 +219,8 @@ const wikiDomHandlers = EditorView.domEventHandlers({
   },
 });
 
-/** 挂到内核 codeMirrorExtensions（mdRendererConfig 单一注册点，坑 4）。
- *  autocompletion 用 override：仓库无其他补全挂载（内核仅注释提及），
- *  override 确保 `[[` 弹的是且仅是工作区文档名。 */
+/** 挂到内核 codeMirrorExtensions；补全源通过内核 completions 属性合并。 */
 export const wikiLinkCmExtension: Extension = [
   wikiMarkPlugin,
   wikiDomHandlers,
-  autocompletion({ override: [wikiCompletionSource] }),
 ];

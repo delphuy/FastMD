@@ -35,15 +35,17 @@ const SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 export function splitCells(line: string): string[] {
   let s = line.trim();
   if (s.startsWith('|')) s = s.slice(1);
-  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  const escaped = (at: number): boolean => {
+    let count = 0;
+    while (at > 0 && s[--at] === '\\') count++;
+    return count % 2 === 1;
+  };
+  if (s.endsWith('|') && !escaped(s.length - 1)) s = s.slice(0, -1);
   const cells: string[] = [];
   let cur = '';
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (ch === '\\' && s[i + 1] === '|') {
-      cur += '\\|';
-      i++;
-    } else if (ch === '|') {
+    if (ch === '|' && !escaped(i)) {
       cells.push(cur.trim());
       cur = '';
     } else {
@@ -83,13 +85,21 @@ function alignOf(token: string): TableAlign {
 export function parseTable(lines: string[], caretLine: number, caretCol: number): TableBlock | null {
   if (caretLine < 0 || caretLine >= lines.length) return null;
   if (!lines[caretLine].includes('|')) return null;
-  let top = caretLine;
-  while (top > 0 && lines[top - 1].includes('|')) top--;
-  let bottom = caretLine;
-  while (bottom < lines.length - 1 && lines[bottom + 1].includes('|')) bottom++;
-  if (top === bottom || !isSeparator(lines[top + 1])) return null;
+  let scan = caretLine;
+  while (scan > 0 && lines[scan - 1].includes('|')) scan--;
+  let top = -1;
+  for (let i = scan + 1; i < lines.length && i <= caretLine + 1; i++) {
+    if (isSeparator(lines[i]) && lines[i - 1].includes('|')) top = i - 1;
+  }
+  if (top < 0 || caretLine < top) return null;
+  let bottom = top + 1;
+  while (bottom + 1 < lines.length && lines[bottom + 1].includes('|')) {
+    if (bottom + 2 < lines.length && isSeparator(lines[bottom + 2])) break;
+    bottom++;
+  }
+  if (caretLine > bottom) return null;
   const header = splitCells(lines[top]);
-  if (header.length < 1 || header.some((c) => c === '')) return null;
+  if (header.length < 1) return null;
   const align = padRow(splitCells(lines[top + 1]), header.length).map(alignOf);
   const rows: string[][] = [];
   for (let n = top + 2; n <= bottom; n++) rows.push(splitCells(lines[n]));
@@ -106,7 +116,14 @@ export function parseTable(lines: string[], caretLine: number, caretCol: number)
 
 /** 单元格回写：裸 | 转义为 \| */
 function toCell(c: string): string {
-  return c.includes('\\|') ? c : c.includes('|') ? c.replace(/\|/g, '\\|') : c;
+  let result = '';
+  let slashes = 0;
+  for (const ch of c.replace(/\r?\n/g, '<br>')) {
+    if (ch === '|' && slashes % 2 === 0) result += '\\';
+    result += ch;
+    slashes = ch === '\\' ? slashes + 1 : 0;
+  }
+  return result;
 }
 /** 紧凑行：每格前后各一空格，不补列宽 */
 function formatRow(cells: string[]): string {

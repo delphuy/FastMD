@@ -7,13 +7,11 @@
 import { ref } from 'vue';
 import { useI18n } from '../i18n';
 
-const emit = defineEmits<{
-  /** 提交一段非空文本（已 trim；组件随即清空并重新聚焦） */
-  (e: 'save', text: string): void;
-}>();
+const props = defineProps<{ save: (text: string) => Promise<boolean> }>();
 
 const { t } = useI18n();
 const text = ref('');
+const saving = ref(false);
 const boxRef = ref<HTMLTextAreaElement | null>(null);
 
 function onKeydown(e: KeyboardEvent) {
@@ -24,12 +22,18 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-function commit() {
+async function commit() {
+  if (saving.value) return;
+  const original = text.value;
   const v = text.value.trim();
   if (!v) return;
-  emit('save', v);
-  text.value = '';
-  boxRef.value?.focus();
+  saving.value = true;
+  try {
+    if (await props.save(v) && text.value === original) text.value = '';
+  } finally {
+    saving.value = false;
+    boxRef.value?.focus();
+  }
 }
 
 /** 抽屉打开时把焦点放进输入框（Workbench 挂载后调用） */

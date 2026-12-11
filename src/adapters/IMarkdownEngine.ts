@@ -47,8 +47,8 @@ export interface CommonEngineHandle {
   /** 滚动到指定行。三态通用：编辑/分栏按 CM 行元素，阅读按 data-line 锚点；
    *  headingIndex >= 0 时按标题序号定位（大纲跳转用，仅 Markdown 引擎生效）。 */
   scrollToLine(line: number, headingIndex?: number): void;
-  /** 在光标处插入文本 */
-  insert(text: string): void;
+  /** 在光标处插入文本；未挂载或未发生内容变化时返回 false。 */
+  insert(text: string): boolean;
   /** 文件内查找高亮：编辑/分栏态 CM6 装饰 + 阅读态预览 mark；空关键词 = 清除。
    *  opts.caseSensitive = 大小写敏感（缺省 false）；
    *  opts.isRegex = 正则模式（仅 CM 系引擎支持；.mh 富文本无纯文本偏移模型，忽略该开关按纯文本匹配）；
@@ -76,9 +76,9 @@ export interface CommonEngineHandle {
   restoreScroll?(top: number): void;
   /**
    * 取跨会话阅读位置的滚动比例 0~1（阅读位置记忆，功能组3-13，坑13）。
-   * 无滚动宿主或内容不足一屏返回 0，调用方据此跳过记录（0 不是有效存档）。
+   * 无滚动宿主或宿主不可见返回 null；0 表示已显示的文首。
    */
-  captureReadingRatio?(): number;
+  captureReadingRatio?(): number | null;
   /**
    * 按比例恢复阅读位置（重开文档回到上次读到的位置）。与 restoreScroll 同源的
    * 逐帧重试，但每帧按当前布局重算像素目标（窗口/字号已变也能对位），且同样受

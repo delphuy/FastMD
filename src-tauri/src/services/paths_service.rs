@@ -4,12 +4,12 @@
 //! （`app_config_dir`），便携态整体重定向到 EXE 同级的 `fastmd-data/`，
 //! 配置/会话/历史/阅读位置/日志/预览临时文件全部随之走，实现「数据跟随 EXE」。
 //!
-//! 便携判定口径：`fastmd-data` 目录存在**且可写**（探测 = 建临时文件再删）。
+//! 便携判定口径：`fastmd-data` 目录存在；不可写时保留该路径并报告错误。
 //! 绝不自动创建——一旦代建，安装态用户首次启动起就永久被误判成便携态，
 //! 系统配置目录再也不会被使用，等于静默变更了数据归属。
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use tauri::{AppHandle, Manager};
 
@@ -22,20 +22,18 @@ pub const PORTABLE_DIR_NAME: &str = "fastmd-data";
 /// 可写探测：在该目录里创建一个临时文件再删掉。
 /// Windows 的只读属性位/ACL 与真实可写性经常不一致（U 盘、网络盘），
 /// 真实创建一次才可靠；任何失败一律按「不可写」处理，绝不 panic。
-fn probe_writable(dir: &Path) -> bool {
-    let probe = dir.join(".fastmd-write-probe");
-    let ok = fs::File::create(&probe).is_ok();
-    if ok {
-        let _ = fs::remove_file(&probe);
-    }
-    ok
+pub fn probe_writable(dir: &Path) -> bool {
+    tempfile::Builder::new()
+        .prefix(".fastmd-write-probe-")
+        .tempfile_in(dir)
+        .is_ok()
 }
 
 /// 纯逻辑核心（tempdir 单测走这里，不依赖 AppHandle）：
-/// EXE 同级存在可写的 `fastmd-data` 即便携态，返回该目录；否则 None（安装态）。
+/// EXE 同级存在 `fastmd-data` 即便携态；否则返回 None（安装态）。
 pub fn resolve_data_dir(exe_dir: &Path) -> Option<PathBuf> {
     let dir = exe_dir.join(PORTABLE_DIR_NAME);
-    if dir.is_dir() && probe_writable(&dir) {
+    if dir.is_dir() {
         Some(dir)
     } else {
         None
@@ -50,11 +48,19 @@ pub fn exe_dir() -> Option<PathBuf> {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
 
+/// 启动时确定数据归属；运行中目录不可用也不能改用系统配置目录。
+pub fn active_portable_dir() -> Option<PathBuf> {
+    static PORTABLE_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    PORTABLE_DIR
+        .get_or_init(|| exe_dir().as_deref().and_then(resolve_data_dir))
+        .clone()
+}
+
 /// 唯一数据目录解析器：全部原 `app.path().app_config_dir()` 调用点的替代入口。
 /// 错误语义与被替换的各调用点保持一致：定位失败 → Internal「无法定位配置目录」
 /// （log_cmd 原先的 Io 变体由调用点自行 map_err 转换，IPC 错误码保持不变）。
 pub fn app_data_dir(app: &AppHandle) -> AppResult<PathBuf> {
-    if let Some(dir) = exe_dir().as_deref().and_then(resolve_data_dir) {
+    if let Some(dir) = active_portable_dir() {
         return Ok(dir);
     }
     app.path()
@@ -69,7 +75,7 @@ pub fn app_data_dir(app: &AppHandle) -> AppResult<PathBuf> {
 ///   用户手动建目录后重启即切换；便携态恒为 false，无需「再开启」）
 pub fn portable_status(app: &AppHandle) -> PortableStatus {
     let exe = exe_dir();
-    let portable_dir = exe.as_deref().and_then(resolve_data_dir);
+    let portable_dir = active_portable_dir();
     let is_portable = portable_dir.is_some();
     let can_enable = !is_portable && exe.as_deref().is_some_and(probe_writable);
     let data_dir = app_data_dir(app)
@@ -200,6 +206,18 @@ mod tests {
     }
 
     #[test]
+    fn 便携目录探测失败不得转为安装态() {
+        let exe = tempfile::tempdir().unwrap();
+        let data = exe.path().join(PORTABLE_DIR_NAME);
+        std::fs::create_dir_all(data.join(".fastmd-write-probe")).unwrap();
+        assert_eq!(
+            resolve_data_dir(exe.path()),
+            Some(data),
+            "存在便携目录时不能静默切换到系统目录"
+        );
+    }
+
+    #[test]
     fn 安装态_目录不存在() {
         let exe = tempfile::tempdir().unwrap();
         assert_eq!(resolve_data_dir(exe.path()), None);
@@ -286,7 +304,8 @@ mod tests {
             ..Default::default()
         };
         // HashMap 键没有字段初始化语法：方法调用不触发 field_reassign
-        s.folder_appearances.insert(old_dir.clone(), FolderAppearance::default());
+        s.folder_appearances
+            .insert(old_dir.clone(), FolderAppearance::default());
         // 对照组：路径还在原位（真实存在）→ 不动
         s.recent_workspaces.push(real_dir.clone());
 

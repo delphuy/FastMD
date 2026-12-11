@@ -10,6 +10,7 @@ import {
 import { readFile } from '../api/fileApi';
 import { allowAssetDir } from '../api/imageApi';
 import type { FileContent } from '../api/types';
+import { queueDocumentSave } from './documentSaveQueue';
 
 /**
  * 会话快照服务：标签页集合 + 未保存草稿 的持久化与恢复。
@@ -26,6 +27,7 @@ const SNAPSHOT_VERSION = 1;
 
 let started = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let suspended = false;
 
 /** DocumentTab → 快照条目（干净标签不带内容，恢复时读盘拿最新） */
 function tabToSnapshot(t: DocumentTab): SessionTabSnapshot {
@@ -57,24 +59,31 @@ function snapshotOf(tabList: DocumentTab[], activeId: string | null): SessionSna
 
 /**
  * 立即写快照。调用点：防抖落盘、更新确认重启前、放弃式关窗前（dropDirty=true）。
- * 快照失败静默吞掉——写不进去只损失恢复能力，绝不阻塞更新/关窗主流程。
+ * 写入失败返回 false；关窗调用方据此保留窗口，避免旧草稿在下次启动时重新出现。
  */
-export async function flushSessionSnapshot(opts: { dropDirty?: boolean } = {}): Promise<void> {
+export async function flushSessionSnapshot(opts: { dropDirty?: boolean } = {}): Promise<boolean> {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  if (opts.dropDirty) suspended = true;
   const tabs = useTabsStore();
   let list = tabs.tabs;
   if (opts.dropDirty) {
     const dirtyIds = new Set(list.filter((t) => t.isDirty).map((t) => t.id));
     list = list.filter((t) => !dirtyIds.has(t.id));
   }
+  const snapshot = list.length === 0 ? null : snapshotOf(list, tabs.activeId);
   try {
-    if (list.length === 0) {
-      await setSession(null); // 空会话清文件，避免残留陈旧状态
-    } else {
-      await setSession(snapshotOf(list, tabs.activeId));
-    }
+    await queueDocumentSave('session-snapshot', () => setSession(snapshot));
+    return true;
   } catch {
-    /* 快照失败不致命 */
+    return false;
   }
+}
+
+/** 窗口关闭失败时恢复草稿保护。 */
+export function resumeSessionSnapshot(): void {
+  suspended = false;
+  void flushSessionSnapshot();
 }
 
 /**
@@ -88,6 +97,7 @@ export function startSessionSnapshot(): void {
   watch(
     () => [tabs.tabs, tabs.activeId] as const,
     () => {
+      if (suspended) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;

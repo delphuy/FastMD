@@ -114,8 +114,57 @@ fn theme_background(theme: &str) -> Color {
     }
 }
 
+/// ★ 诊断日志：双击启动时 GUI 程序的 stderr 会被系统直接丢弃，
+/// 早期启动失败必须落文件才能看见。exe 同目录优先（便携/解压目录
+/// 通常可写），失败回落 %TEMP%\fastmd-boot.log。
+pub fn diag_log(line: &str) {
+    use std::io::Write as _;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let entry = format!("[{ts}] {line}\n");
+    let try_write = |p: &std::path::Path| -> bool {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .and_then(|mut f| f.write_all(entry.as_bytes()))
+            .is_ok()
+    };
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            if try_write(&dir.join("fastmd-boot.log")) {
+                return;
+            }
+        }
+    }
+    let _ = try_write(&std::env::temp_dir().join("fastmd-boot.log"));
+}
+
+/// 便携版的 WebView2 数据必须在窗口创建前指向便携目录。
+/// 低完整性目录中的程序无法写入默认的系统 WebView2 数据目录，
+/// 否则浏览器进程会退出而主窗口不出现。仅修改本进程的环境。
+#[cfg(target_os = "windows")]
+pub fn configure_portable_webview() -> Result<(), String> {
+    if let Some(dir) = services::paths_service::active_portable_dir() {
+        if !services::paths_service::probe_writable(&dir) {
+            return Err(format!("便携数据目录不可写，请检查权限后重试：\n{}\n\nPortable data directory is not writable. Check its permissions and try again.", dir.display()));
+        }
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview2"));
+    }
+    Ok(())
+}
+
 pub fn run() -> tauri::Result<()> {
-    let app = tauri::Builder::default()
+    // 诊断：panic 也落文件（unwind 下 hook 必然执行；即便未来回到 abort，hook 也先于终止）
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        diag_log(&format!("PANIC: {info}"));
+        default_hook(info);
+    }));
+    diag_log("run: 进入");
+    let built = tauri::Builder::default()
         .manage(state::AppState::default())
         // 单实例：应用已运行时再次点击关联文件，不再拉起第二个空窗口，
         // 而是把文件路径转发给主窗口并聚焦。
@@ -140,7 +189,16 @@ pub fn run() -> tauri::Result<()> {
         })
         .setup(|app| {
             // mut：便携态下盘符漂移修复需要就地改写（见下方 remap_paths_on_drive_change）
-            let mut settings = services::settings_service::load(app.handle()).ok();
+            let mut settings = match services::settings_service::load(app.handle()) {
+                Ok(s) => {
+                    diag_log("setup: settings 加载成功");
+                    Some(s)
+                }
+                Err(e) => {
+                    diag_log(&format!("setup: settings 加载失败（回落默认）: {e}"));
+                    None
+                }
+            };
 
             // 底色按主题预设好之后再显示窗口（配置里 visible:false，见 theme_background 注释）
             match app.get_webview_window("main") {
@@ -152,8 +210,12 @@ pub fn run() -> tauri::Result<()> {
                     if let Err(e) = win.set_background_color(Some(theme_background(theme))) {
                         eprintln!("[fastmd][warn] 设置窗口底色失败: {e}");
                     }
-                    if let Err(e) = win.show() {
-                        eprintln!("[fastmd][warn] 显示主窗口失败: {e}");
+                    match win.show() {
+                        Ok(_) => diag_log("setup: 主窗口已显示"),
+                        Err(e) => {
+                            eprintln!("[fastmd][warn] 显示主窗口失败: {e}");
+                            diag_log(&format!("setup: 显示主窗口失败: {e}"));
+                        }
                     }
                 }
                 // 理论上到不了这里：配置窗口在 setup 之前就已创建
@@ -167,7 +229,9 @@ pub fn run() -> tauri::Result<()> {
             // 盘符漂移修复也只在此态执行，改动了就立即持久化——必须在下方
             // grant_session_roots 克隆 settings 之前完成，恢复的授权才会用新路径。
             if let Some(exe_dir) = services::paths_service::exe_dir() {
-                if let Some(portable_dir) = services::paths_service::resolve_data_dir(&exe_dir) {
+                diag_log(&format!("setup: exe_dir = {}", exe_dir.display()));
+                if let Some(portable_dir) = services::paths_service::active_portable_dir() {
+                    diag_log(&format!("setup: 便携模式激活 → {}", portable_dir.display()));
                     if let Err(e) = app.asset_protocol_scope().allow_directory(&portable_dir, true) {
                         eprintln!("[fastmd][warn] 便携目录 asset 放行失败: {e}");
                     }
@@ -177,10 +241,15 @@ pub fn run() -> tauri::Result<()> {
                             if let Err(e) = services::settings_service::save(app.handle(), s) {
                                 // 迁移失败不致命：下次启动还有机会重试
                                 eprintln!("[fastmd][warn] 盘符漂移迁移持久化失败: {e}");
+                                diag_log(&format!("setup: 盘符漂移迁移持久化失败: {e}"));
                             }
                         }
                     }
+                } else {
+                    diag_log("setup: 便携模式未激活（无 fastmd-data 或不可写）");
                 }
+            } else {
+                diag_log("setup: exe_dir 解析失败");
             }
 
             // 会话目录授权挪到后台线程（见 grant_session_roots 注释）
@@ -209,6 +278,7 @@ pub fn run() -> tauri::Result<()> {
 
             // 预览临时文档（HTML 预览落盘的明文副本）不跨会话留存；目录不存在时只是一次 stat
             commands::preview_cmd::prune_at_startup(app.handle());
+            diag_log("setup: 完成");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -241,6 +311,8 @@ pub fn run() -> tauri::Result<()> {
             commands::search_cmd::warm_search_cache,
             // 图片 / asset 授权
             commands::image_cmd::save_pasted_image,
+            commands::image_cmd::image_host_request,
+            commands::image_cmd::import_installed_image_host,
             commands::image_cmd::allow_asset_dir,
             commands::image_cmd::write_image_bytes,
             commands::image_cmd::image_to_base64,
@@ -290,7 +362,18 @@ pub fn run() -> tauri::Result<()> {
             commands::fleeting_cmd::save_fleeting_notes,
             commands::fleeting_cmd::append_fleeting_to_doc,
         ])
-        .build(tauri::generate_context!())?;
+        .build(tauri::generate_context!());
+    let app = match built {
+        Ok(a) => {
+            diag_log("build: 窗口与 WebView2 环境创建成功");
+            a
+        }
+        Err(e) => {
+            diag_log(&format!("build: 窗口创建失败: {e}"));
+            return Err(e);
+        }
+    };
+    diag_log("run: 进入事件循环");
 
     app.run(|app, event| {
         // macOS「用…打开」/ 双击关联文件走 Apple Event，文件以 file:// URL 递交。
@@ -303,6 +386,7 @@ pub fn run() -> tauri::Result<()> {
         #[cfg(not(target_os = "macos"))]
         let _ = (app, event);
     });
+    diag_log("run: 事件循环退出");
     Ok(())
 }
 

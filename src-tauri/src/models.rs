@@ -514,12 +514,34 @@ pub struct AppSettings {
     /// 图片压缩质量（功能组5-20）：jpg/webp Canvas 重编码的 1~100 质量档，出厂 85
     #[serde(default = "default_image_compress_quality")]
     pub image_compress_quality: u32,
+    /// 兼容既有版本的图床配置，保留原始字段与凭据，避免保存设置时丢失。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_host: Option<serde_json::Value>,
     /// 文件夹独立外观（功能清单#25）：目录键（小写、去尾部路径分隔符，与前端
     /// normalizeFolderKey 同口径）→ 外观覆盖条目。字段级覆盖：条目里未设置
     /// 的项由前端 effectiveAppearance 回落全局值。值不做后端夹紧（与全局
     /// 外观字段同口径）；键为空串/纯空白的条目由 settings_service::save 过滤
     #[serde(default)]
     pub folder_appearances: std::collections::HashMap<String, FolderAppearance>,
+}
+
+/// 图床请求只允许固定服务商，敏感字段不得写入日志或错误消息。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageHostRequest {
+    pub provider: String,
+    pub owner: String,
+    pub repo: String,
+    pub branch: String,
+    pub path: String,
+    pub token: String,
+    pub region: String,
+    pub bucket: String,
+    pub authorization: String,
+    pub timestamp: String,
+    pub content_type: String,
+    pub data: Option<String>,
+    pub test: bool,
 }
 
 impl Default for AppSettings {
@@ -582,6 +604,7 @@ impl Default for AppSettings {
             remember_reading_pos: default_remember_reading_pos(),
             smart_paste_html: default_smart_paste_html(),
             image_compress_quality: default_image_compress_quality(),
+            image_host: None,
             folder_appearances: std::collections::HashMap::new(),
         }
     }

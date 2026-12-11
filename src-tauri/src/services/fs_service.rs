@@ -24,6 +24,7 @@ const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 /// 1) UTF-8 BOM / UTF-16 BOM 直接识别；
 /// 2) 无 BOM 先按 UTF-8 校验；
 /// 3) 非法 UTF-8 时用 chardetng 猜测（GBK 等），转 UTF-8 供前端编辑。
+///
 /// 解码中出现无法解码的字节时记入 `had_decode_errors`：那些位置已经变成 U+FFFD，
 /// 原始字节不可还原，前端据此禁止就地保存、只能另存为 UTF-8。
 pub fn read_text(path: &Path) -> AppResult<DetectedText> {

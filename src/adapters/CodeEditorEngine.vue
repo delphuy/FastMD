@@ -214,10 +214,12 @@ function scrollToLine(line: number, _headingIndex?: number): void {
   });
 }
 
-function insert(text: string): void {
-  if (!view) return;
+function insert(text: string): boolean {
+  if (!view || props.readLocked) return false;
+  const before = view.state.doc.toString();
   view.dispatch(view.state.replaceSelection(text));
   view.focus();
+  return view.state.doc.toString() !== before;
 }
 
 /** 右键「复制代码」的取文口径：选区优先，无选区取全文 */
@@ -296,7 +298,7 @@ function restoreScroll(top: number): void {
 
 /* 跨会话阅读位置（功能组3-13，坑13）：比例口径的存取——重开文档时窗口大小、
  * 分栏状态、字号都可能已变，像素存档必然错位，比例在任意布局下都对得上同一相对位置 */
-function captureReadingRatio(): number {
+function captureReadingRatio(): number | null {
   return captureScrollRatio(() => view?.scrollDOM ?? null);
 }
 

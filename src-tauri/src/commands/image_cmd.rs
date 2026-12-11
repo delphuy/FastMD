@@ -4,9 +4,27 @@ use tauri::async_runtime::spawn_blocking;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AppError, AppResult};
-use crate::models::SavedImage;
+use crate::models::{ImageHostRequest, SavedImage};
 use crate::services::image_service;
 use crate::state::AppState;
+
+#[tauri::command]
+pub async fn image_host_request(request: ImageHostRequest) -> AppResult<String> {
+    crate::services::image_host_service::request(request).await
+}
+
+/// 用户主动导入已安装版的图床设置，仅返回 imageHost，不改变源配置。
+#[tauri::command]
+pub async fn import_installed_image_host(app: AppHandle) -> AppResult<Option<serde_json::Value>> {
+    let path = app.path().app_config_dir().map_err(|e| AppError::Internal(e.to_string()))?.join("settings.json");
+    spawn_blocking(move || {
+        if !path.exists() { return Ok(None); }
+        let raw = std::fs::read_to_string(path)?;
+        let value: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|_| AppError::InvalidArg("已安装版本设置文件格式无效".into()))?;
+        Ok(value.get("imageHost").filter(|v| v.is_object()).cloned())
+    }).await.map_err(|e| AppError::Internal(e.to_string()))?
+}
 
 #[tauri::command]
 pub async fn save_pasted_image(

@@ -6,6 +6,8 @@ import {
   Folder,
   FolderOpen,
   FileText,
+  FilePenLine,
+  FileBadge,
   FileCode2,
   FileType2,
   FileSpreadsheet,
@@ -42,15 +44,15 @@ const STEP_INDENT = 12;
 const isDir = props.node.kind === 'dir';
 const expanded = () => ws.expanded.has(props.node.path);
 const kind: FileKind = isDir ? 'other' : fileKind(props.node.name);
-/** 图标按类型分流：md 强调，其余沿用单色系 muted（设计 token 要求低饱和） */
+/** 文件类型使用不同形状和颜色，便于在密集目录中快速辨认。 */
 const icon = {
-  md: FileText,
+  md: FilePenLine,
   text: FileText,
   code: FileCode2,
   doc: FileType2,
   sheet: FileSpreadsheet,
   slide: Presentation,
-  pdf: FileType2,
+  pdf: FileBadge,
   image: FileImage,
   media: FileVideo,
   archive: FileArchive,
@@ -128,7 +130,7 @@ const isDragging = computed(() => treeDnd.src.value === props.node.path);
           <component
             :is="kind === 'media' ? mediaIcon : icon"
             class="f-icon"
-            :class="{ 'f-icon--md': kind === 'md' }"
+            :class="`f-icon--${kind}`"
           />
           <span class="name">{{ node.name }}</span>
         </span>
@@ -191,7 +193,15 @@ export default { name: 'FileTreeNode' };
 .caret { width: 13px; height: 13px; flex: none; color: var(--mk-fg-muted); }
 .f-icon { width: 15px; height: 15px; flex: none; color: var(--mk-fg-muted); }
 .f-icon--dir { color: var(--mk-warn); }
-.f-icon--md { color: var(--mk-accent); opacity: 0.9; }
+.f-icon--md { color: var(--mk-file-markdown); }
+.f-icon--code { color: var(--mk-file-code); }
+.f-icon--doc { color: var(--mk-file-document); }
+.f-icon--sheet { color: var(--mk-file-sheet); }
+.f-icon--slide { color: var(--mk-file-slide); }
+.f-icon--pdf { color: var(--mk-file-pdf); }
+.f-icon--image { color: var(--mk-file-image); }
+.f-icon--media { color: var(--mk-file-media); }
+.f-icon--archive { color: var(--mk-file-archive); }
 /* 元信息两列：宽度由本列最宽内容决定，右缘天然对齐（换字体也不会溢出） */
 .cell-mtime {
   padding: 0 6px 0 0;

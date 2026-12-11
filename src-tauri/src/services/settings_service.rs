@@ -135,6 +135,16 @@ mod tests {
     use crate::models::{FavoriteItem, RecentFile};
 
     #[test]
+    fn legacy_image_host_survives_settings_roundtrip() {
+        let original = serde_json::json!({ "imageHost": {
+            "kind": "gitee", "username": "example", "token": "test-only", "extraField": "保留"
+        }});
+        let settings: AppSettings = serde_json::from_value(original.clone()).unwrap();
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["imageHost"], original["imageHost"], "旧图床配置不得丢失");
+    }
+
+    #[test]
     fn default_settings_shape() {
         let s = AppSettings::default();
         assert_eq!(s.theme, "light");

@@ -2,7 +2,7 @@
 /**
  * 版本历史弹窗（功能组3-11「版本历史」，坑12）：列出某文档的留存版本，
  * 点选任意两版比较逐行差异（手写 Myers，utils/lineDiff），支持一键恢复与删除。
- * - 恢复：弹窗只取版本内容并 emit('restore', content) 后自关；真正的落盘流程
+ * - 恢复：弹窗取版本内容并携带原始标签和路径上抛后自关；真正的落盘流程
  *   （先无条件快照当前内容，再写回并走常规保存，保编码/BOM 语义）在
  *   Workbench.onHistoryRestore 完成——弹窗拿不到编辑器内存态，也不该碰。
  * - 删除/恢复均为不可逆操作：不用嵌套确认框（AppDialog 与本弹窗同为 dialog 层，
@@ -24,11 +24,12 @@ const props = defineProps<{
   visible: boolean;
   /** 当前文档绝对路径（历史按路径哈希分目录存） */
   path: string;
+  tabId: string;
 }>();
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'restore', content: string): void;
+  (e: 'restore', payload: { tabId: string; path: string; content: string }): void;
 }>();
 
 const { t } = useI18n();
@@ -50,6 +51,7 @@ const armed = ref('');
 let armTimer: number | undefined;
 /** 差异渲染序号：快速切换点选时旧请求晚归即丢弃，避免旧 diff 覆盖新选择 */
 let diffSeq = 0;
+let disposed = false;
 
 const docName = computed(() => props.path.split(/[\\/]/).pop() ?? props.path);
 const addedCount = computed(() => diff.value?.filter((l) => l.kind === 'add').length ?? 0);
@@ -144,12 +146,15 @@ async function onRestore(id: string) {
     return;
   }
   arm('');
+  const path = props.path;
+  const tabId = props.tabId;
   try {
-    const v = await getDocVersion(props.path, id);
-    emit('restore', v.content);
+    const v = await getDocVersion(path, id);
+    if (disposed) return;
+    emit('restore', { tabId, path, content: v.content });
     emit('close');
   } catch {
-    editor.showToast(t('history.restoreFailed'), 'error');
+    if (!disposed) editor.showToast(t('history.restoreFailed'), 'error');
   }
 }
 
@@ -189,6 +194,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  disposed = true;
   document.removeEventListener('keydown', onKey, true);
   if (armTimer !== undefined) window.clearTimeout(armTimer);
 });

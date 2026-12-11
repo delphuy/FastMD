@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { getFleetingNotes, saveFleetingNotes } from '../api/fleetingApi';
 import type { FleetingNote } from '../api/types';
+import { queueDocumentSave } from '../utils/documentSaveQueue';
 
 /**
  * 闪念（功能清单#22）状态：内存即真相源，任何增删后立即整表落盘（全量覆盖语义）。
@@ -30,11 +31,12 @@ export const useFleetingStore = defineStore('fleeting', {
       if ((this.loaded && !force) || this.loading) return;
       this.loading = true;
       try {
-        const notes = await getFleetingNotes();
-        // 防 fleeting-notes.json 被手工编辑乱序：一律按创建时间倒序归位
-        notes.sort((a, b) => b.createdAtMs - a.createdAtMs);
-        this.notes = notes;
-        this.loaded = true;
+        await queueDocumentSave('fleeting-notes', async () => {
+          const notes = await getFleetingNotes();
+          notes.sort((a, b) => b.createdAtMs - a.createdAtMs);
+          this.notes = notes;
+          this.loaded = true;
+        });
       } finally {
         this.loading = false;
       }
@@ -46,25 +48,22 @@ export const useFleetingStore = defineStore('fleeting', {
     /** 新增一条（新的在前）。落盘失败回滚内存态再上抛，内存与磁盘不脱节 */
     async add(text: string) {
       const note: FleetingNote = { id: nextNoteId(), text, createdAtMs: Date.now() };
-      this.notes.unshift(note);
-      try {
-        await this.persist();
-      } catch (e) {
-        this.notes.shift();
-        throw e;
-      }
+      await queueDocumentSave('fleeting-notes', async () => {
+        if (!this.loaded) throw new Error('闪念尚未加载');
+        const next = [note, ...this.notes];
+        await saveFleetingNotes(next);
+        this.notes = next;
+      });
     },
     /** 删除一条。落盘失败把条目插回原位再上抛 */
     async remove(id: string) {
-      const i = this.notes.findIndex((n) => n.id === id);
-      if (i < 0) return;
-      const [gone] = this.notes.splice(i, 1);
-      try {
-        await this.persist();
-      } catch (e) {
-        this.notes.splice(i, 0, gone);
-        throw e;
-      }
+      await queueDocumentSave('fleeting-notes', async () => {
+        if (!this.loaded) throw new Error('闪念尚未加载');
+        const next = this.notes.filter((note) => note.id !== id);
+        if (next.length === this.notes.length) return;
+        await saveFleetingNotes(next);
+        this.notes = next;
+      });
     },
   },
 });

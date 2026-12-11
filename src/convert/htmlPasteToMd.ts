@@ -44,10 +44,10 @@ export interface PastedImagePersist {
  *  并把 src 改写成相对路径（savePastedImage 复用既有 Rust 链路，零新增后端命令）。
  *  单图失败不影响其余：失败图保持内联（docx 导入同口径）；未保存文档（docPath 为
  *  null）不落盘、全部保持内联——粘贴永不打断 */
-export async function persistPasteImages(html: string, docPath: string | null): Promise<PastedImagePersist> {
+export async function persistPasteImages(html: string, docPath: string | null, upload?: (data: string, ext: string) => Promise<string>): Promise<PastedImagePersist> {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const imgs = Array.from(doc.body.querySelectorAll<HTMLImageElement>('img[src^="data:image/"]'));
-  if (!docPath) return { html: doc.body.innerHTML, keptInline: imgs.length };
+  if (!docPath && !upload) return { html: doc.body.innerHTML, keptInline: imgs.length };
   let keptInline = 0;
   for (const img of imgs) {
     const src = img.getAttribute('src') ?? '';
@@ -57,8 +57,9 @@ export async function persistPasteImages(html: string, docPath: string | null): 
       continue;
     }
     try {
-      const saved = await savePastedImage(docPath, src.slice(src.indexOf(',') + 1), ext);
-      img.setAttribute('src', saved.relPath);
+      const data = src.slice(src.indexOf(',') + 1);
+      const url = upload ? await upload(data, ext) : (await savePastedImage(docPath!, data, ext)).relPath;
+      img.setAttribute('src', url);
     } catch {
       keptInline += 1; // 单图落盘失败：该图保持内联，不让一次粘贴整体失败
     }

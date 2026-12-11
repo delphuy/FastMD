@@ -108,16 +108,16 @@ export function useReadingPosition(opts: UseReadingPositionOptions) {
 
   /** 立即采集落袋（切走标签 / 滚动停顿到点时调用）：
    *  开关关掉、预览类、引擎未挂载（量出来必是 0，存了只会覆盖真值）一律跳过；
-   *  停在文档头（比例量不出 + 行号 1）不写——不拿「顶部」覆盖更深的旧位置；
+   *  引擎已就绪时文首的零比例也是有效位置，必须覆盖旧记录；
    *  值没动（Δ<0.005 且行号相同）也不写——防写盘风暴 */
   function persistNow(tab: DocumentTab | undefined): void {
     if (!tab?.path || !opts.isEnabled()) return;
     if (isPreviewKind(tab.kind)) return; // 预览类没有稳定文本布局，比例没有意义
     const engine = opts.engineOf(tab);
     if (!engine) return;
-    const ratio = engine.captureReadingRatio?.() ?? 0;
+    const ratio = engine.captureReadingRatio?.();
+    if (ratio == null) return;
     const line = tab.cursorLine > 0 ? tab.cursorLine : 1;
-    if (ratio <= 0 && line <= 1) return;
     const known = cache[tab.path];
     if (known && Math.abs(known.ratio - ratio) < 0.005 && known.line === line) return;
     cache = upsertReadingEntry(cache, tab.path, ratio, line, Date.now());

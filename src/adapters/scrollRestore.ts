@@ -55,11 +55,10 @@ export function captureScrollTop(hostOf: () => HTMLElement | null): number {
  * 必须换比例口径：下次打开时窗口大小、分栏状态、字体渲染都可能不同，像素值没有
  * 意义，而「视口顶 / 可滚动总高」在任意布局下都指向同一相对位置。 */
 
-/** 取滚动比例（0~1）：宿主缺失或内容不足一屏（可滚动量 ≤ EPS）返回 0，
- *  上层据此跳过记录——「文档太短没有滚动」不是有效位置，不能存进历史表覆盖旧值 */
-export function captureScrollRatio(hostOf: () => HTMLElement | null): number {
+/** 取滚动比例（0~1）：宿主缺失或不可见返回 null，已显示的文首返回 0。 */
+export function captureScrollRatio(hostOf: () => HTMLElement | null): number | null {
   const host = hostOf();
-  if (!host) return 0;
+  if (!host || host.clientHeight <= 0) return null;
   const max = host.scrollHeight - host.clientHeight;
   if (max <= EPS) return 0;
   return Math.min(1, Math.max(0, host.scrollTop / max));

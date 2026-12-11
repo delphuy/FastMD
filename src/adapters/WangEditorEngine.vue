@@ -21,6 +21,8 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 
 import '@wangeditor/editor/dist/css/style.css';
 import { savePastedImage } from '../api/imageApi';
+import { useSettingsStore } from '../stores/settingsStore';
+import { normalizeImageHost, uploadImageHost } from '../utils/imageHost';
 import type { EditorMode, ReadLayout, ThemeKind } from '../api/types';
 import type { EditorCtxPayload } from './IMarkdownEngine';
 import type { FindOptions } from '../utils/mdReplace';
@@ -187,15 +189,21 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 async function customUpload(file: File, insertFn: (url: string, alt: string, href: string) => void): Promise<void> {
-  if (!props.docPath) {
+  const host = normalizeImageHost(useSettingsStore().settings.imageHost);
+  if (host.uploadMode === 'local' && !props.docPath) {
     emit('toast', t('engine.saveImgFirst', { mod: modKey() }));
     return;
   }
   try {
     const ext = (file.name.split('.').pop() ?? 'png').toLowerCase();
     const base64 = await fileToBase64(file);
-    const saved = await savePastedImage(props.docPath, base64, ext);
-    insertFn(relToAsset(saved.relPath), file.name, relToAsset(saved.relPath));
+    if (host.uploadMode === 'host') {
+      const url = await uploadImageHost(host, file, base64);
+      insertFn(url, file.name, url);
+    } else {
+      const saved = await savePastedImage(props.docPath!, base64, ext);
+      insertFn(relToAsset(saved.relPath), file.name, relToAsset(saved.relPath));
+    }
   } catch (err) {
     emit('toast', t('engine.imgSaveFail', { msg: err instanceof Error ? err.message : String(err) }));
   }
@@ -398,11 +406,16 @@ function scrollToLine(_line: number, headingIndex?: number): void {
   });
 }
 
-function insert(text: string): void {
+function insert(text: string): boolean {
   const editor = editorRef.value;
-  if (!editor) return;
+  if (!editor || props.mode === 'read') return false;
+  const before = editor.getHtml();
+  markUserTouched();
   editor.insertNode({ text });
+  if (editor.getHtml() === before) return false;
+  onChange();
   editor.focus(true);
+  return true;
 }
 
 // ---------- 查找高亮（CSS Custom Highlight API，不触碰 Slate 托管 DOM） ----------
@@ -687,7 +700,7 @@ function restoreScroll(top: number): void {
 
 /* 跨会话阅读位置（功能组3-13，坑13）：比例口径的存取——重开文档时窗口大小、
  * 分栏状态、字号都可能已变，像素存档必然错位，比例在任意布局下都对得上同一相对位置 */
-function captureReadingRatio(): number {
+function captureReadingRatio(): number | null {
   return captureScrollRatio(findScrollRoot);
 }
 

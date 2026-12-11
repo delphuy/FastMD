@@ -19,7 +19,7 @@
  * bundleMarkdownDetailed 仅在其上编排「读字节 → 分类 → 回写」。
  * 契约导出 bundleMarkdownWithBase64(md, docPath) 是其 .md 投影（签名锁定 §1.3-17）。
  */
-import { bytesToDataUri, loadDocxAsset, type DocxAsset } from './docxAssets';
+import { bytesToEmbeddedImageUri, loadDocxAsset, type DocxAsset } from './docxAssets';
 
 /** 扫描产出：一个可内嵌的图片引用（src 值区间已换算为全文偏移） */
 interface ImageRef {
@@ -304,7 +304,7 @@ export async function bundleMarkdownDetailed(md: string, docPath: string): Promi
       failed++;
       continue;
     }
-    values[i] = bytesToDataUri(asset.data, asset.type);
+    values[i] = bytesToEmbeddedImageUri(asset.data, asset.type);
     embedded++;
   }
   return { md: applyReplacements(md, refs, values), embedded, failed, skipped };

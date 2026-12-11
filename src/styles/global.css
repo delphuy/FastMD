@@ -32,6 +32,15 @@
   --mk-danger: rgb(231 0 11);
   --mk-danger-fg: rgb(255 255 255);     /* danger 上文字：亮色红底配白字 */
   --mk-warn: rgb(217 119 6);
+  --mk-file-markdown: rgb(39 110 169);
+  --mk-file-code: rgb(132 81 177);
+  --mk-file-document: rgb(46 100 190);
+  --mk-file-sheet: rgb(34 133 84);
+  --mk-file-slide: rgb(190 99 38);
+  --mk-file-pdf: rgb(199 65 65);
+  --mk-file-image: rgb(171 72 130);
+  --mk-file-media: rgb(36 130 135);
+  --mk-file-archive: rgb(153 115 38);
   --mk-ok: rgb(22 163 74);
   --mk-ol-1: rgb(23 23 23);
   --mk-ol-2: rgb(82 82 82);
@@ -127,6 +136,15 @@
   --mk-danger: rgb(243 98 95);
   --mk-danger-fg: rgb(43 10 10);        /* danger 上文字：暗色浅红底配深字（白字对比不足） */
   --mk-warn: rgb(251 191 36);
+  --mk-file-markdown: rgb(105 179 232);
+  --mk-file-code: rgb(198 150 235);
+  --mk-file-document: rgb(126 170 245);
+  --mk-file-sheet: rgb(102 200 142);
+  --mk-file-slide: rgb(242 160 101);
+  --mk-file-pdf: rgb(247 131 131);
+  --mk-file-image: rgb(237 142 199);
+  --mk-file-media: rgb(105 207 207);
+  --mk-file-archive: rgb(220 182 102);
   --mk-ok: rgb(74 222 128);
   --mk-ol-1: rgb(215 215 219);
   --mk-ol-2: rgb(151 152 157);

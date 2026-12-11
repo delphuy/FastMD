@@ -16,7 +16,7 @@ import {
   watch,
 } from 'vue';
 import { MdEditor, MdPreview, type ToolbarNames } from 'md-editor-v3';
-import { Columns2 } from '@lucide/vue';
+import { Columns2, Table2, Link2, FilePlus2, Copy, Check } from '@lucide/vue';
 // CM6 视图层：仅用 EditorView.scrollIntoView effect（纯数据 effect，跨实例安全，
 // 版本与内核同源扁平安装 6.43.x）。改用 TransactionSpec.scrollIntoView 会依赖 selection，
 // 而内核开了 scrollToSelection，改选区即被拉回视口 —— 滚动等于失效。
@@ -33,13 +33,13 @@ import { extractOutline } from '../utils/outline';
 import type { EditorMode, ReadLayout, ThemeKind } from '../api/types';
 import type { OutlineItem } from '../stores/editorStore';
 import type { EditorCtxPayload, ParaSourcePayload, WikiHoverPayload } from './IMarkdownEngine';
-import { setWikiLinkActions } from './cmWikiLink';
+import { setWikiLinkActions, wikiCompletionSource } from './cmWikiLink';
 import { setWikiRenderContext } from '../utils/wikiLink';
 import { setCurrentDocDir, setupMdRenderer, renderMermaidSvg } from './mdRendererConfig';
 import { setCmFind } from './findHighlight';
 import type { FindOptions } from '../utils/mdReplace';
 import { captureScrollRatio, captureScrollTop, restoreScrollRatio, restoreScrollTop } from './scrollRestore';
-import { buildTableSkeleton, editTable, isWideAlignable, parseTable, tsvToTable } from '../utils/mdTable';
+import { compactBlock, editTable, isWideAlignable, parseTable, tsvToTable, type TableAlign } from '../utils/mdTable';
 import { matchFenceClose, matchFenceOpen } from '../utils/mdParagraph';
 import { clipboardHtmlToMarkdown, persistPasteImages } from '../convert/htmlPasteToMd';
 import { formatBlockLines, type BlockFormatKind, type BlockKind } from '../utils/mdLineFormat';
@@ -63,6 +63,10 @@ import { smoothScrollTop } from '../utils/smoothScroll';
 import { useI18n } from '../i18n';
 import BackTop from '../components/preview/BackTop.vue';
 import { planImageSrcReplace } from '../utils/mdImageOps';
+import MarkdownInsertDialog from '../components/MarkdownInsertDialog.vue';
+import ReadLinksPanel from '../components/ReadLinksPanel.vue';
+import { useSettingsStore } from '../stores/settingsStore';
+import { normalizeImageHost, uploadImageHost } from '../utils/imageHost';
 
 // 图片灯箱（功能组5-20）：异步加载，首屏主 chunk 不背这份交互层（D4 原则）
 const ImageLightbox = defineAsyncComponent(() => import('../components/ImageLightbox.vue'));
@@ -82,6 +86,7 @@ const props = defineProps<{
   charsPerLine?: number;
   /** 当前文档路径（null = 未保存新建），用于图片落盘与相对路径解析 */
   docPath: string | null;
+  documentKey?: string;
   editorId: string;
   /** 编辑器顶部功能栏显隐（设置-编辑器）：false = 隐藏（正文区上移） */
   showToolbar?: boolean;
@@ -114,6 +119,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
+const settings = useSettingsStore();
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: string): void;
@@ -363,7 +369,7 @@ watch(
 const toolbars: ToolbarNames[] = [
   'bold', 'underline', 'italic', 'strikeThrough', 'sub', 'sup', '-',
   'title', 'quote', 'unorderedList', 'orderedList', 'task', '-',
-  'codeRow', 'code', 'link', 'image', 'table', 'mermaid', 'katex', '-',
+  'codeRow', 'code', 2, 'image', 3, 1, 'mermaid', 'katex', '-',
   'revoke', 'next', 'save', '=', 0, 'pageFullscreen',
 ];
 
@@ -407,7 +413,16 @@ const SplitPreviewTool = defineComponent({
 /* 内核 prop 声明是 string | VNode，但运行时按 defToolbars[g] 取值时同时支持
    「数组」与「children 为数组的 VNode」两条分支（MdEditor.mjs）。取后者：
    Fragment 的 children 就是数组，类型上也满足声明，不用 as 绕开检查。 */
-const defToolbars = h(Fragment, [h(SplitPreviewTool)]);
+function makeInsertTool(kind: 'table' | 'link' | 'image' | 'file', icon: typeof Table2) {
+  return defineComponent({
+    inheritAttrs: false,
+    setup: () => () => h('button', {
+      class: 'md-editor-toolbar-item', type: 'button', title: t(`insertTools.${kind}`),
+      'aria-label': t(`insertTools.${kind}`), onClick: () => openInsertDialog(kind),
+    }, [h(icon, { class: 'md-editor-icon', 'aria-hidden': 'true' })]),
+  });
+}
+const defToolbars = h(Fragment, [h(SplitPreviewTool), h(makeInsertTool('table', Table2)), h(makeInsertTool('link', Link2)), h(makeInsertTool('file', FilePlus2))]);
 
 // ---- 大纲提取（跳过代码块内的 # 行；唯一实现在 utils/outline.ts，P2-20 去重）----
 let outlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -460,7 +475,8 @@ async function handleUploadImg(
   files: FileList,
   callback: (urls: string[]) => void,
 ): Promise<void> {
-  if (!props.docPath) {
+  const host = normalizeImageHost(settings.settings.imageHost);
+  if (host.uploadMode === 'local' && !props.docPath) {
     emit('toast', t('engine.saveImgFirst', { mod: modKey() }));
     return;
   }
@@ -469,8 +485,11 @@ async function handleUploadImg(
     const ext = (f.name.includes('.') ? f.name.split('.').pop() : f.type.split('/')[1]) || 'png';
     try {
       const b64 = await fileToBase64(f);
-      const saved = await savePastedImage(props.docPath, b64, ext.toLowerCase());
-      urls.push(saved.relPath); // 文档内保留相对路径，保证整体可搬迁
+      if (host.uploadMode === 'host') urls.push(await uploadImageHost(host, f, b64));
+      else {
+        const saved = await savePastedImage(props.docPath!, b64, ext.toLowerCase());
+        urls.push(saved.relPath);
+      }
     } catch (err) {
       emit('toast', t('engine.imgSaveFail', { msg: err instanceof Error ? err.message : String(err) }));
     }
@@ -687,14 +706,18 @@ type InsertApi = {
 };
 
 /** 在光标处插入文本（模板片段等） */
-function insert(text: string): void {
+function insert(text: string): boolean {
   const inst = editorRef.value as unknown as InsertApi | null;
-  inst?.insert?.((selectedText) => ({
+  const view = getTableView();
+  if (!inst?.insert || !view) return false;
+  const before = view.state.doc.toString();
+  inst.insert((selectedText) => ({
     targetValue: `${selectedText}${text}`,
     select: false,
     deviationStart: 0,
     deviationEnd: 0,
   }));
+  return view.state.doc.toString() !== before;
 }
 
 /** 用前后缀包裹当前选区（无选区时插入 placeholder）：加粗/斜体/链接/图片占位/代码块共用 */
@@ -825,6 +848,93 @@ function getTableView(): CmTableView | null {
   const inst = editorRef.value as unknown as EditorWithView | null;
   return (inst?.getEditorView?.() ?? null) as unknown as CmTableView | null;
 }
+
+type InsertKind = 'table' | 'link' | 'image' | 'file';
+interface InsertTableData { header: string[]; rows: string[][]; align: TableAlign[] }
+interface InsertDialogState {
+  kind: InsertKind;
+  from: number;
+  to: number;
+  original: string;
+  document: string;
+  selected: string;
+  table?: InsertTableData;
+}
+const insertDialog = ref<InsertDialogState | null>(null);
+function openInsertDialog(kind: InsertKind, pos?: number): void {
+  const view = getTableView();
+  if (!view || props.mode === 'read' || props.active === false) return;
+  const doc = view.state.doc;
+  const selection = view.state.selection.main;
+  let from = selection.from;
+  let to = selection.to;
+  let table: InsertTableData | undefined;
+  if (kind === 'table' && pos !== undefined) {
+    const text = doc.toString();
+    const lines = text.split('\n');
+    const line = doc.lineAt(pos);
+    // 围栏代码里的管道符只是文本，不能作为表格弹窗编辑。
+    let fence: string | null = null;
+    for (let i = 0; i < line.number - 1; i++) {
+      const marker = lines[i].match(/^\s{0,3}(`{3,}|~{3,})/)?.[1];
+      if (marker && !fence) fence = marker;
+      else if (marker && fence && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+    }
+    if (fence) return;
+    const block = parseTable(lines, line.number - 1, pos - line.from);
+    if (!block) return;
+    from = doc.line(block.startLine + 1).from;
+    to = doc.line(block.endLine + 1).to;
+    table = { header: block.header, rows: block.rows, align: block.align };
+  } else if (kind === 'table') {
+    const line = doc.lineAt(selection.head);
+    from = to = line.to;
+  }
+  insertDialog.value = { kind, from, to, original: doc.sliceString(from, to), document: doc.toString(), selected: doc.sliceString(selection.from, selection.to), table };
+}
+function submitInsert(value: { text: string; address: string; table?: InsertTableData }): void {
+  const state = insertDialog.value;
+  const view = getTableView();
+  if (!state || !view || view.state.doc.toString() !== state.document) {
+    emit('toast', t('insertTools.changed'));
+    insertDialog.value = null;
+    return;
+  }
+  let replacement: string;
+  if (state.kind === 'table' && value.table) {
+    replacement = compactBlock(value.table.header, value.table.rows, value.table.align).join('\n');
+    if (!state.table) {
+      const line = view.state.doc.lineAt(state.from);
+      replacement = `${line.text.trim() ? '\n\n' : ''}${replacement}\n`;
+    }
+  } else {
+    const label = (value.text || value.address.split(/[\\/]/).pop() || value.address).replace(/([\\\[\]])/g, '\\$1');
+    const raw = state.kind === 'file' ? value.address.replace(/\\/g, '/') : value.address;
+    const address = state.kind === 'file'
+      ? encodeURI(raw).replace(/[()#?]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)
+      : raw.replace(/ /g, '%20').replace(/[()]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+    replacement = `${state.kind === 'image' ? '!' : ''}[${label}](${address})`;
+    // 表格弹窗保存后光标位于末行右边界；紧接着插入链接会落在末尾管道符之外，
+    // 被 Markdown 表格渲染器忽略。此时另起段落，表格单元格内部的插入不受影响。
+    if (state.from === state.to) {
+      const line = view.state.doc.lineAt(state.from);
+      const lines = state.document.split('\n');
+      const table = parseTable(lines, line.number - 1, state.from - line.from);
+      if (table && table.endLine === line.number - 1 && state.from === line.to && /\|\s*$/.test(line.text)) {
+        replacement = `\n\n${replacement}`;
+      }
+    }
+  }
+  replaceRange(state.from, state.to, replacement, state.original);
+  insertDialog.value = null;
+}
+function onTableClick(e: MouseEvent): void {
+  if (e.button !== 0 || insertDialog.value || !(e.target as HTMLElement | null)?.closest('.cm-content')) return;
+  const view = getTableView();
+  const pos = view?.posAtCoords({ x: e.clientX, y: e.clientY });
+  if (pos != null) openInsertDialog('table', pos);
+}
+watch(() => [props.docPath, props.documentKey, props.active, props.mode] as const, () => { insertDialog.value = null; linkHover.value = null; });
 
 /** 右键菜单项点完焦点停在按钮上：操作后把焦点交还编辑器，保证能直接接着打字 */
 function focusEditor(): void {
@@ -988,18 +1098,8 @@ function onEditorContext(event: MouseEvent): void {
 }
 
 /** 在光标处插入表格骨架（独占新行） */
-function insertTable(rows = 2, cols = 3): void {
-  const view = getTableView();
-  if (!view) return;
-  const pos = view.state.selection.main.head;
-  const line = view.state.doc.lineAt(pos);
-  const sep = line.text.trim() === '' ? '' : '\n\n';
-  const insert = `${sep}${buildTableSkeleton(rows, cols)}\n`;
-  view.dispatch({
-    changes: { from: line.to, to: line.to, insert },
-    selection: { anchor: line.to + sep.length + 2 },
-    scrollIntoView: true,
-  });
+function insertTable(): void {
+  openInsertDialog('table');
 }
 
 // ---- 段落级操作（功能组1-4；契约见 IMarkdownEngine.MarkdownEngineHandle）----
@@ -1092,7 +1192,7 @@ function emitParaSource(block: HTMLElement, startLine: number): void {
 /** rootRef 捕获阶段 pointerover 委托：命中预览块起 200ms 计时；同块内移动
  *  （在标题 / 加粗等子元素间穿梭会连发 pointerover）不打断已起的计时与已开的浮窗 */
 function onParaHoverOver(e: PointerEvent): void {
-  if (props.mode === 'edit') return;
+  if (props.mode !== 'split') return;
   if (wikiHoverEl) return; // wiki 链接悬停进行中：段落浮窗让位（细粒度优先）
   const target = e.target as HTMLElement | null;
   if (!target) return;
@@ -1297,7 +1397,11 @@ function onPasteTable(event: ClipboardEvent): void {
     event.stopPropagation();
     void (async () => {
       try {
-        const persisted = await persistPasteImages(html, props.docPath);
+        const host = normalizeImageHost(settings.settings.imageHost);
+        const upload = host.uploadMode === 'host'
+          ? (base64: string, ext: string) => uploadImageHost(host, new File([], `paste.${ext}`, { type: `image/${ext === 'jpg' ? 'jpeg' : ext}` }), base64)
+          : undefined;
+        const persisted = await persistPasteImages(html, props.docPath, upload);
         if (persisted.keptInline > 0) emit('toast', t('editor.paste.imgNotSaved'));
         const md = (await clipboardHtmlToMarkdown(persisted.html)) || plain;
         if (!md) return;
@@ -1617,7 +1721,7 @@ function restoreScroll(top: number): void {
 
 /* 跨会话阅读位置（功能组3-13，坑13）：比例口径的存取——重开文档时窗口大小、
  * 分栏状态、字号都可能已变，像素存档必然错位，比例在任意布局下都对得上同一相对位置 */
-function captureReadingRatio(): number {
+function captureReadingRatio(): number | null {
   return captureScrollRatio(scrollHost);
 }
 
@@ -2178,6 +2282,45 @@ function onAnchorClick(e: MouseEvent) {
   emit('toast', t('engine.noJumpLink', { href }));
 }
 
+const readLinksHtml = ref('');
+const linkHover = ref<{ href: string; left: number; top: number } | null>(null);
+const linkCopied = ref(false);
+let linkHideTimer: ReturnType<typeof setTimeout> | null = null;
+function cancelLinkHide(): void { if (linkHideTimer) clearTimeout(linkHideTimer); linkHideTimer = null; }
+function scheduleLinkHide(): void { cancelLinkHide(); linkHideTimer = setTimeout(() => { linkHover.value = null; }, 250); }
+function onLinkHover(e: PointerEvent): void {
+  if (props.mode !== 'read') return;
+  const anchor = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('.read-scroll a[href]');
+  if (!anchor) return;
+  const href = anchor.getAttribute('href') ?? '';
+  if (!href || /^(javascript|data):/i.test(href)) return;
+  cancelLinkHide();
+  const box = anchor.getBoundingClientRect();
+  linkHover.value = { href, left: Math.max(8, Math.min(box.left, window.innerWidth - 528)), top: Math.min(box.bottom + 5, window.innerHeight - 45) };
+  linkCopied.value = false;
+}
+function onLinkLeave(e: PointerEvent): void {
+  if (!(e.target as HTMLElement | null)?.closest('.read-scroll a[href]')) return;
+  const related = e.relatedTarget as HTMLElement | null;
+  if (related?.closest('.read-scroll a[href]')) return;
+  scheduleLinkHide();
+}
+async function copyLink(): Promise<void> {
+  if (!linkHover.value) return;
+  try {
+    let address = linkHover.value.href;
+    try { address = decodeURIComponent(address); } catch { /* 原地址并非完整编码时直接复制 */ }
+    await navigator.clipboard.writeText(address);
+    linkCopied.value = true;
+  } catch { emit('toast', t('insertTools.copyFailed')); }
+}
+function openListedLink(href: string, wikiTarget: string, wikiAnchor: string): void {
+  if (wikiTarget) { emit('openWiki', wikiTarget, wikiAnchor); return; }
+  const anchor = Array.from(readBlocksParent()?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
+    .find(item => item.getAttribute('href') === href);
+  anchor?.click();
+}
+
 // ---- 图片灯箱（功能组5-20：查看 / 缩放 / 替换 / 压缩 / 本地⇄Base64） ----
 /** 灯箱打开态：rawSrc = 引用原文（data-raw-src 优先），displayUrl = 渲染地址，
  *  line = 所在块 data-line（1 起，与 planImageSrcReplace 行号口径一致） */
@@ -2227,6 +2370,7 @@ function replaceImageSrc(lineOrIndex: number, oldSrc: string, newSrc: string): b
 // ---- 预览 HTML 渲染完成：上抛 + 查找高亮重涂（重渲染会重建 DOM，mark 丢失） ----
 function onHtmlChanged(html: string): void {
   emit('htmlChanged', html);
+  if (props.mode === 'read' && props.active !== false) readLinksHtml.value = html;
   if (lastFind) {
     void nextTick(() => applyPreviewMarks(lastFind!.keyword, lastFind!.caseSensitive));
   }
@@ -2257,6 +2401,7 @@ onMounted(() => {
   rootRef.value?.addEventListener('load', onAssetLoad, true);
   // 链接拦截：捕获阶段先于 md-editor 内部与浏览器默认行为
   rootRef.value?.addEventListener('click', onAnchorClick, true);
+  rootRef.value?.addEventListener('click', onTableClick, true);
   // 图片灯箱（功能组5-20）：同根捕获委托，注册在 onAnchorClick 之后——
   // 捕获监听按注册顺序命中，链接内图片先走锚点语义，灯箱只接管裸图片
   rootRef.value?.addEventListener('click', onPreviewImgClick, true);
@@ -2269,6 +2414,8 @@ onMounted(() => {
   // 段落源码浮窗：捕获阶段委托（阅读态 / 分栏预览块 hover 约 200ms 计时）
   rootRef.value?.addEventListener('pointerover', onParaHoverOver, true);
   rootRef.value?.addEventListener('pointerout', onParaHoverOut, true);
+  rootRef.value?.addEventListener('pointerover', onLinkHover, true);
+  rootRef.value?.addEventListener('pointerout', onLinkLeave, true);
   // Wiki 链接悬停：同根捕获委托（约 250ms 计时，坑 15），与 CM 侧链路互不相扰
   rootRef.value?.addEventListener('pointerover', onWikiHoverOver, true);
   rootRef.value?.addEventListener('pointerout', onWikiHoverOut, true);
@@ -2299,12 +2446,16 @@ onBeforeUnmount(() => {
   rootRef.value?.removeEventListener('error', onImgError, true);
   rootRef.value?.removeEventListener('load', onAssetLoad, true);
   rootRef.value?.removeEventListener('click', onAnchorClick, true);
+  rootRef.value?.removeEventListener('click', onTableClick, true);
   rootRef.value?.removeEventListener('click', onPreviewImgClick, true);
   rootRef.value?.removeEventListener('paste', onPasteTable, true);
   rootRef.value?.removeEventListener('keydown', onPastePlainShortcut, true);
   rootRef.value?.removeEventListener('contextmenu', onEditorContext, true);
   rootRef.value?.removeEventListener('pointerover', onParaHoverOver, true);
   rootRef.value?.removeEventListener('pointerout', onParaHoverOut, true);
+  rootRef.value?.removeEventListener('pointerover', onLinkHover, true);
+  rootRef.value?.removeEventListener('pointerout', onLinkLeave, true);
+  cancelLinkHide();
   rootRef.value?.removeEventListener('pointerover', onWikiHoverOver, true);
   rootRef.value?.removeEventListener('pointerout', onWikiHoverOut, true);
   cancelParaHover();
@@ -2382,11 +2533,18 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
+    <ReadLinksPanel v-if="mode === 'read' && active !== false" :html="readLinksHtml" @open="openListedLink" />
+    <Teleport to="body">
+      <div v-if="linkHover && mode === 'read' && active !== false" class="mk-link-hover" :style="{ left: `${linkHover.left}px`, top: `${linkHover.top}px` }" @pointerenter="cancelLinkHide" @pointerleave="scheduleLinkHide">
+        <span :title="linkHover.href">{{ linkHover.href }}</span>
+        <button :title="t('insertTools.copy')" :aria-label="t('insertTools.copy')" @click="copyLink"><Check v-if="linkCopied" :size="15" /><Copy v-else :size="15" /></button>
+      </div>
+    </Teleport>
     <!-- 编辑/分栏态：同一实例，preview 属性响应式切换（不再强制重建，避免重挂载崩溃）；
          remountKey 仅在 scrollSync 设置变更时递增（内核 scrollAuto 只读挂载初值，
          运行时改 prop 无效，见 editorRemountKey 注释） -->
     <MdEditor
-      v-else
+      v-if="mode !== 'read'"
       :id="editorId"
       ref="editorRef"
       :key="editorRemountKey"
@@ -2399,6 +2557,7 @@ onBeforeUnmount(() => {
       :footers="[]"
       :toolbars="toolbars"
       :def-toolbars="defToolbars"
+      :completions="[wikiCompletionSource]"
       :class="editorClass"
       @on-change="(v: string) => emit('update:modelValue', v)"
       @on-save="(v: string) => emit('save', v)"
@@ -2424,6 +2583,15 @@ onBeforeUnmount(() => {
       :replace-src="replaceImageSrc"
       @close="lightbox = null"
     />
+    <MarkdownInsertDialog
+      v-if="insertDialog"
+      :kind="insertDialog.kind"
+      :table="insertDialog.table"
+      :selected="insertDialog.selected"
+      :doc-path="docPath"
+      @close="insertDialog = null"
+      @submit="submitInsert"
+    />
     <!-- 导出/打印 PDF 宿主（官方 ExportPDF 机制同构）：Teleport 到 body 直下，
          屏幕上隐藏，打印时由文件末尾 @media print 规则（移植自官方 ExportPDF.css）单独显示。
          theme 恒 light：打印产物固定白底黑字，不跟随应用暗色主题 -->
@@ -2444,6 +2612,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.mk-link-hover { position: fixed; z-index: var(--mk-z-tip); display: flex; align-items: center; gap: 4px; width: max-content; max-width: min(520px, calc(100vw - 16px)); padding: 3px 6px; border: 1px solid var(--mk-border); border-radius: 4px; background: var(--mk-bg); color: var(--mk-fg); font-size: 12px; }
+.mk-link-hover span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-link-hover button { display: flex; flex: none; border: 0; border-radius: 4px; padding: 4px; color: var(--mk-fg); background: transparent; cursor: pointer; }
+.mk-link-hover button:hover { background: var(--mk-hover); }
+.engine-root :deep(.read-scroll .md-editor-preview a[href]::before) { content: ''; display: inline-block; width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M10 13a5 5 0 0 0 7.1.5l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1-.5l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7'/%3E%3C/svg%3E") center / contain no-repeat; }
+.engine-root :deep(.read-scroll .md-editor-preview a[href]:not([href^='http']):not([href^='mailto:']):not([href^='#'])::before) { mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h8'/%3E%3C/svg%3E"); }
 .engine-root {
   height: 100%;
   width: 100%;

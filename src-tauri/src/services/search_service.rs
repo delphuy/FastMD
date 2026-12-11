@@ -289,10 +289,7 @@ fn search_file<F: Fn(SearchHit)>(path: &Path, kind: FileKind, root: &Path, ctx: 
                     let hit = make_hit(&path_str, &rel, line_num as usize, raw.trim(), cs, ce);
                     record_hit(ctx.total, ctx.stop, ctx.max_results);
                     (ctx.emit)(hit);
-                    if stop.load(Ordering::Relaxed) {
-                        return Ok(false);
-                    }
-                    Ok(true)
+                    Ok(!stop.load(Ordering::Relaxed))
                 });
                 // 单文件 IO 失败（被占用/权限变化/正在保存）不中断整体检索，
                 // 但要留痕而非静默吞掉 Result

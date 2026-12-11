@@ -19,6 +19,7 @@ import SettingsHintIcon from './SettingsHintIcon.vue';
 import FontFamilyPicker from './FontFamilyPicker.vue';
 import SettingsSelect from './SettingsSelect.vue';
 import ThemeGallery from './ThemeGallery.vue';
+import ImageHostSettings from './ImageHostSettings.vue';
 
 const settings = useSettingsStore();
 const { t } = useI18n();
@@ -38,17 +39,12 @@ function onMaskClick() {
 }
 
 /** 顶栏 GitHub 入口同款仓库地址 */
-const GITHUB_URL = 'https://github.com/gggaiitx/mkdown-site';
+const GITHUB_URL = 'https://github.com/delphuy/FastMD';
 function openGithub() {
   void openUrl(GITHUB_URL).catch(() => undefined);
 }
-/** 官网 */
-const SITE_URL = 'https://mkdown.shenco.wang';
-function openSite() {
-  void openUrl(SITE_URL).catch(() => undefined);
-}
 /** 更新日志：GitHub Releases */
-const CHANGELOG_URL = 'https://github.com/gggaiitx/mkdown-site/releases';
+const CHANGELOG_URL = 'https://github.com/delphuy/FastMD/releases';
 function openChangelog() {
   void openUrl(CHANGELOG_URL).catch(() => undefined);
 }
@@ -826,6 +822,7 @@ onBeforeUnmount(onDragEnd);
               />
             </div>
             <div v-if="openHint === 'img-quality'" id="hint-img-quality" class="sec-note">{{ t('settings.imageCompressQualityHint') }}</div>
+            <ImageHostSettings />
           </template>
 
           <!-- 导出（D2：Word 正文字体基线） -->
@@ -1057,21 +1054,14 @@ onBeforeUnmount(onDragEnd);
               <div class="grow">
                 <span class="grow-label">{{ t('settings.githubRepo') }}</span>
                 <button class="link-btn" :title="t('settings.openInBrowser')" @click="openGithub">
-                  <span>github.com/gggaiitx/mkdown-site</span>
+                  <span>github.com/delphuy/FastMD</span>
                   <ExternalLink :size="12" class="ext" />
                 </button>
               </div>
               <div class="grow">
                 <span class="grow-label">{{ t('settings.changelog') }}</span>
                 <button class="link-btn" :title="t('settings.openInBrowser')" @click="openChangelog">
-                  <span>github.com/gggaiitx/mkdown-site/releases</span>
-                  <ExternalLink :size="12" class="ext" />
-                </button>
-              </div>
-              <div class="grow">
-                <span class="grow-label">{{ t('settings.website') }}</span>
-                <button class="link-btn" :title="t('settings.openInBrowser')" @click="openSite">
-                  <span>mkdown.shenco.wang</span>
+                  <span>github.com/delphuy/FastMD/releases</span>
                   <ExternalLink :size="12" class="ext" />
                 </button>
               </div>
