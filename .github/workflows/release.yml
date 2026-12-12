@@ -11,7 +11,7 @@
 #   2) Release 由唯一一个 job 创建，check-then-act 的抢建竞态（HTTP 422
 #      Release.tag_name already exists，v0.6.0-patch.3 就栽过一次，f8cadac 只是兜底）
 #      从根上消失，三个上传都只是往已存在的 Release 挂各自资产，
-#      gh release upload --clobber 本身并发安全。
+#      Windows 不覆盖已上传的同名安装包，macOS 两个架构使用不同资产名。
 #   ★ prepare-release 里**不要**用 if 过滤非 tag 触发：needs 遇到 skipped 的上游会连带
 #     跳过下游，那样 workflow_dispatch 就整个构建不了了。改成步骤内部空跑退出。
 #
@@ -131,10 +131,22 @@ jobs:
           REF="${GITHUB_REF_NAME}"
           if [[ "${REF}" != v* ]]; then REF="v${VERSION}"; fi
           DIR="src-tauri/target/release/bundle/nsis"
-          # 资产名统一 ASCII（productName 为中文，默认安装包名含中文在部分上传链路会被吞，见 2026-09-27 日志）
-          mv "$DIR"/*-setup.exe "$DIR/FastMD_${VERSION}_x64-setup.exe"
-          # Release 由 prepare-release 建好，这里只挂资产；--clobber 让重跑同一 job 覆盖同名资产
-          gh release upload "${REF}" --clobber "$DIR/FastMD_${VERSION}_x64-setup.exe"
+          ASSET="FastMD_${VERSION}_x64-setup.exe"
+          # 默认名称可能已经是目标名；同名时无需移动，避免 mv 报错。
+          FILES=("$DIR"/*-setup.exe)
+          if [[ ${#FILES[@]} -ne 1 || ! -f "${FILES[0]}" ]]; then
+            echo "::error::应恰好生成一个 Windows 安装包"
+            exit 1
+          fi
+          if [[ "${FILES[0]}" != "$DIR/${ASSET}" ]]; then
+            mv "${FILES[0]}" "$DIR/${ASSET}"
+          fi
+          # 已手工上传并验证的安装包不得被稍后完成的 CI 构建覆盖。
+          if gh release view "${REF}" --json assets --jq '.assets[].name' | grep -Fxq "${ASSET}"; then
+            echo "Release 已包含 ${ASSET}，保留现有文件"
+          else
+            gh release upload "${REF}" "$DIR/${ASSET}"
+          fi
 
   build-macos:
     # 与 build-windows 并行：两者都只 needs prepare-release

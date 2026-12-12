@@ -30,9 +30,89 @@ pub struct DownloadProgress {
     pub total: u64,
 }
 
-const RELEASES_API: &str =
-    "https://api.github.com/repos/delphuy/FastMD/releases/latest";
+const RELEASES_API: &str = "https://api.github.com/repos/delphuy/FastMD/releases/latest";
 const RELEASES_PAGE: &str = "https://github.com/delphuy/FastMD/releases";
+
+/// 限流时只接受本仓库最新版本的跳转，避免把跳转地址当作任意下载来源。
+fn release_from_redirect(location: &str) -> AppResult<UpdateInfo> {
+    let base = reqwest::Url::parse(RELEASES_PAGE)
+        .map_err(|_| AppError::Internal("发布页地址无效".into()))?;
+    let url = base
+        .join(location)
+        .map_err(|_| AppError::Io("发布页跳转无效".into()))?;
+    let prefix = "/delphuy/FastMD/releases/tag/";
+    let tag = url.path().strip_prefix(prefix).unwrap_or("");
+    if url.scheme() != "https"
+        || url.host_str() != Some("github.com")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || tag.is_empty()
+        || tag.len() > 80
+        || !tag
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
+    {
+        return Err(AppError::Io("发布页跳转无效".into()));
+    }
+    let version = tag
+        .strip_prefix('v')
+        .or_else(|| tag.strip_prefix('V'))
+        .unwrap_or(tag);
+    let asset = if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some(format!("FastMD_{version}_x64-setup.exe"))
+    } else if cfg!(target_os = "macos") {
+        Some(format!(
+            "FastMD_{version}_{}-apple-darwin.dmg",
+            std::env::consts::ARCH
+        ))
+    } else {
+        None
+    };
+    Ok(UpdateInfo {
+        latest: tag.to_string(),
+        url: url.to_string(),
+        download_url: asset.map(|name| format!("{RELEASES_PAGE}/download/{tag}/{name}")),
+    })
+}
+
+async fn check_update_without_api() -> AppResult<UpdateInfo> {
+    let client = reqwest::Client::builder()
+        .user_agent("fastmd-app")
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| AppError::Io(format!("创建请求客户端失败: {e}")))?;
+    let resp = client
+        .get(format!("{RELEASES_PAGE}/latest"))
+        .send()
+        .await
+        .map_err(|e| AppError::Io(format!("检查更新失败: {e}")))?;
+    if !resp.status().is_redirection() {
+        return Err(http_status_error("GitHub", resp.status()));
+    }
+    let location = resp
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| AppError::Io("发布页缺少跳转地址".into()))?;
+    let mut info = release_from_redirect(location)?;
+    // 新版本的多平台资源可能尚未全部上传；不存在时只展示发布页。
+    if let Some(url) = &info.download_url {
+        let available = client
+            .head(url)
+            .send()
+            .await
+            .map(|response| response.status().is_success() || response.status().is_redirection())
+            .unwrap_or(false);
+        if !available {
+            info.download_url = None;
+        }
+    }
+    Ok(info)
+}
 
 /// HTTP 非 2xx 按状态码分类（P2-11）：4xx = 地址/参数问题（InvalidArg），
 /// 5xx = 服务端故障（Io）。旧代码一律映射 InvalidArg，服务端抖动被误报成参数错误。
@@ -46,11 +126,21 @@ fn http_status_error(what: &str, status: reqwest::StatusCode) -> AppError {
 
 /// 初始地址及每一次重定向均须使用 HTTPS 和 GitHub 的发布资产域名。
 fn validate_download_url(url: &str) -> AppResult<()> {
-    const ALLOWED_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
-    let parsed = reqwest::Url::parse(url)
-        .map_err(|_| AppError::InvalidArg("下载地址无效".into()))?;
-    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some() {
-        return Err(AppError::InvalidArg("下载地址仅支持 GitHub HTTPS 地址".into()));
+    const ALLOWED_HOSTS: [&str; 3] = [
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    ];
+    let parsed =
+        reqwest::Url::parse(url).map_err(|_| AppError::InvalidArg("下载地址无效".into()))?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return Err(AppError::InvalidArg(
+            "下载地址仅支持 GitHub HTTPS 地址".into(),
+        ));
     }
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
     let allowed = ALLOWED_HOSTS.iter().any(|d| {
@@ -115,6 +205,9 @@ pub async fn check_update() -> AppResult<UpdateInfo> {
         .await
         .map_err(|e| AppError::Io(format!("检查更新失败: {e}")))?;
 
+    if matches!(resp.status().as_u16(), 403 | 429) {
+        return check_update_without_api().await;
+    }
     if !resp.status().is_success() {
         return Err(http_status_error("GitHub", resp.status()));
     }
@@ -232,10 +325,7 @@ pub async fn download_update(download_url: String, app: tauri::AppHandle) -> App
         downloaded += chunk.len() as u64;
         data.extend_from_slice(&chunk);
         // 进度事件仅用于刷新 UI，发送失败忽略，不影响下载本身
-        let _ = app.emit(
-            "update-progress",
-            DownloadProgress { downloaded, total },
-        );
+        let _ = app.emit("update-progress", DownloadProgress { downloaded, total });
     }
 
     // 临时文件名按平台区分（Windows=NSIS exe / macOS=dmg），apply_update 依赖该产物类型
@@ -368,7 +458,11 @@ fn apply_update_macos(installer_path: String) -> AppResult<()> {
 
     let script_str = script.to_string_lossy().to_string();
     let mut cmd = std::process::Command::new("/bin/sh");
-    cmd.args([script_str.as_str(), installer_path.as_str(), app_path_str.as_str()]);
+    cmd.args([
+        script_str.as_str(),
+        installer_path.as_str(),
+        app_path_str.as_str(),
+    ]);
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0); // 脱离父进程组，主进程退出后脚本继续执行
@@ -415,6 +509,31 @@ mod tests {
     }
 
     #[test]
+    fn release_redirect_only_accepts_this_repository() {
+        let info =
+            release_from_redirect("https://github.com/delphuy/FastMD/releases/tag/v0.7.8").unwrap();
+        assert_eq!(info.latest, "v0.7.8");
+        for bad in [
+            "https://evil.example/delphuy/FastMD/releases/tag/v0.7.8",
+            "https://github.com/other/FastMD/releases/tag/v0.7.8",
+            "https://github.com/delphuy/FastMD/releases/tag/v0.7.8/extra",
+            "https://github.com/delphuy/FastMD/releases/tag/v0.7.8?foo=bar",
+        ] {
+            assert!(release_from_redirect(bad).is_err(), "应拒绝无效跳转");
+        }
+    }
+
+    #[test]
+    #[ignore = "需要访问 GitHub，手动运行以验证限流后的发布页回退"]
+    fn live_release_fallback_finds_published_installer() {
+        let info = tauri::async_runtime::block_on(check_update_without_api()).unwrap();
+        assert!(!info.latest.is_empty(), "应读取最新版本");
+        assert!(info.url.starts_with(RELEASES_PAGE), "应指向本仓库发布页");
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        assert!(info.download_url.is_some(), "已发布版本应有 Windows 安装包");
+    }
+
+    #[test]
     fn installer_path_must_equal_fixed_download_path() {
         let expected = expected_installer_path();
         assert!(same_installer_path(&expected, &expected));
@@ -425,10 +544,7 @@ mod tests {
         #[cfg(windows)]
         {
             // Windows：大小写与分隔符差异不拒（前端回传可能被规范化）
-            let weird = expected
-                .to_string_lossy()
-                .to_lowercase()
-                .replace('/', "\\");
+            let weird = expected.to_string_lossy().to_lowercase().replace('/', "\\");
             assert!(same_installer_path(std::path::Path::new(&weird), &expected));
         }
     }

@@ -1,6 +1,6 @@
 [package]
 name = "fastmd"
-version = "0.7.8"
+version = "0.7.9"
 description = "FastMD - 本地 Markdown 编辑与阅读器"
 edition = "2021"
 rust-version = "1.77"
