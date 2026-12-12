@@ -22,7 +22,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import '@wangeditor/editor/dist/css/style.css';
 import { savePastedImage } from '../api/imageApi';
 import { useSettingsStore } from '../stores/settingsStore';
-import { normalizeImageHost, uploadImageHost } from '../utils/imageHost';
+import { ImageHostValidationError, normalizeImageHost, uploadImageHost } from '../utils/imageHost';
 import type { EditorMode, ReadLayout, ThemeKind } from '../api/types';
 import type { EditorCtxPayload } from './IMarkdownEngine';
 import type { FindOptions } from '../utils/mdReplace';
@@ -205,7 +205,8 @@ async function customUpload(file: File, insertFn: (url: string, alt: string, hre
       insertFn(relToAsset(saved.relPath), file.name, relToAsset(saved.relPath));
     }
   } catch (err) {
-    emit('toast', t('engine.imgSaveFail', { msg: err instanceof Error ? err.message : String(err) }));
+    const message = err instanceof ImageHostValidationError ? t(err.code === 'INVALID_STORAGE_PATH' ? 'imageHost.invalidPath' : 'imageHost.invalidCdn') : err instanceof Error ? err.message : String(err);
+    emit('toast', t('engine.imgSaveFail', { msg: message }));
   }
 }
 

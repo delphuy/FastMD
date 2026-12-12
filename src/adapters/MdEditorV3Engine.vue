@@ -66,7 +66,7 @@ import { planImageSrcReplace } from '../utils/mdImageOps';
 import MarkdownInsertDialog from '../components/MarkdownInsertDialog.vue';
 import ReadLinksPanel from '../components/ReadLinksPanel.vue';
 import { useSettingsStore } from '../stores/settingsStore';
-import { normalizeImageHost, uploadImageHost } from '../utils/imageHost';
+import { ImageHostValidationError, normalizeImageHost, uploadImageHost } from '../utils/imageHost';
 
 // 图片灯箱（功能组5-20）：异步加载，首屏主 chunk 不背这份交互层（D4 原则）
 const ImageLightbox = defineAsyncComponent(() => import('../components/ImageLightbox.vue'));
@@ -491,7 +491,8 @@ async function handleUploadImg(
         urls.push(saved.relPath);
       }
     } catch (err) {
-      emit('toast', t('engine.imgSaveFail', { msg: err instanceof Error ? err.message : String(err) }));
+      const message = err instanceof ImageHostValidationError ? t(err.code === 'INVALID_STORAGE_PATH' ? 'imageHost.invalidPath' : 'imageHost.invalidCdn') : err instanceof Error ? err.message : String(err);
+      emit('toast', t('engine.imgSaveFail', { msg: message }));
     }
   }
   if (urls.length > 0) callback(urls);
@@ -933,6 +934,20 @@ function onTableClick(e: MouseEvent): void {
   const view = getTableView();
   const pos = view?.posAtCoords({ x: e.clientX, y: e.clientY });
   if (pos != null) openInsertDialog('table', pos);
+}
+
+/** 复用内核图片下拉菜单，只接管第一项；上传和裁剪继续使用内核既有实现。 */
+function onImageMenuSelect(e: MouseEvent | KeyboardEvent): void {
+  if (props.active === false || props.mode === 'read') return;
+  if (e instanceof KeyboardEvent && e.key !== 'Enter' && e.key !== ' ') return;
+  const item = (e.target as HTMLElement | null)?.closest<HTMLElement>('li.md-editor-menu-item-image');
+  const menu = item?.parentElement;
+  if (!item || !menu || menu.querySelector('li.md-editor-menu-item-image') !== item) return;
+  e.preventDefault();
+  e.stopPropagation();
+  // 内核通过菜单容器的 click 收起下拉；单独触发容器事件，不触发第一项原有插入动作。
+  menu.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  openInsertDialog('image');
 }
 watch(() => [props.docPath, props.documentKey, props.active, props.mode] as const, () => { insertDialog.value = null; linkHover.value = null; });
 
@@ -2402,6 +2417,7 @@ onMounted(() => {
   // 链接拦截：捕获阶段先于 md-editor 内部与浏览器默认行为
   rootRef.value?.addEventListener('click', onAnchorClick, true);
   rootRef.value?.addEventListener('click', onTableClick, true);
+  rootRef.value?.addEventListener('click', onImageMenuSelect, true);
   // 图片灯箱（功能组5-20）：同根捕获委托，注册在 onAnchorClick 之后——
   // 捕获监听按注册顺序命中，链接内图片先走锚点语义，灯箱只接管裸图片
   rootRef.value?.addEventListener('click', onPreviewImgClick, true);
@@ -2410,6 +2426,7 @@ onMounted(() => {
   rootRef.value?.addEventListener('paste', onPasteTable, true);
   // Ctrl+Shift+V 纯文本粘贴打标（坑 6 ②级）：捕获阶段标记，onPasteTable 内消费
   rootRef.value?.addEventListener('keydown', onPastePlainShortcut, true);
+  rootRef.value?.addEventListener('keydown', onImageMenuSelect, true);
   rootRef.value?.addEventListener('contextmenu', onEditorContext, true);
   // 段落源码浮窗：捕获阶段委托（阅读态 / 分栏预览块 hover 约 200ms 计时）
   rootRef.value?.addEventListener('pointerover', onParaHoverOver, true);
@@ -2447,9 +2464,11 @@ onBeforeUnmount(() => {
   rootRef.value?.removeEventListener('load', onAssetLoad, true);
   rootRef.value?.removeEventListener('click', onAnchorClick, true);
   rootRef.value?.removeEventListener('click', onTableClick, true);
+  rootRef.value?.removeEventListener('click', onImageMenuSelect, true);
   rootRef.value?.removeEventListener('click', onPreviewImgClick, true);
   rootRef.value?.removeEventListener('paste', onPasteTable, true);
   rootRef.value?.removeEventListener('keydown', onPastePlainShortcut, true);
+  rootRef.value?.removeEventListener('keydown', onImageMenuSelect, true);
   rootRef.value?.removeEventListener('contextmenu', onEditorContext, true);
   rootRef.value?.removeEventListener('pointerover', onParaHoverOver, true);
   rootRef.value?.removeEventListener('pointerout', onParaHoverOut, true);

@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue';
 import { useI18n } from '../i18n';
 import { useSettingsStore } from '../stores/settingsStore';
-import { importInstalledImageHost, normalizeImageHost, switchImageHost, testImageHost, updateImageHost, type ImageHostKind } from '../utils/imageHost';
+import { ImageHostValidationError, importInstalledImageHost, importedImageHostKinds, mergeImportedImageHost, normalizeImageHost, switchImageHost, testImageHost, updateImageHost, type ImageHostKind } from '../utils/imageHost';
 
 const { t } = useI18n();
 const settings = useSettingsStore();
@@ -21,14 +21,21 @@ async function importPrevious(): Promise<void> {
   try {
     const value = await importInstalledImageHost();
     if (!value) { failed.value = true; message.value = t('imageHost.noConfig'); return; }
-    draft.value = normalizeImageHost(value); failed.value = false; message.value = t('imageHost.imported');
+    const kinds = importedImageHostKinds(value);
+    if (!kinds.length) { failed.value = true; message.value = t('imageHost.noConfig'); return; }
+    draft.value = mergeImportedImageHost(draft.value, value);
+    failed.value = false;
+    const names: Record<ImageHostKind, string> = { gitee: 'Gitee', github: 'GitHub', oss: t('imageHost.oss') };
+    message.value = t('imageHost.importedProviders', { providers: kinds.map(kind => names[kind]).join(', ') });
+    const missing = (['gitee', 'github', 'oss'] as const).filter(kind => !kinds.includes(kind));
+    if (missing.length) message.value += ` ${t('imageHost.importedMissing', { providers: missing.map(kind => names[kind]).join(', ') })}`;
   } catch { failed.value = true; message.value = t('imageHost.failed'); }
   finally { busy.value = false; }
 }
 async function test(): Promise<void> {
   busy.value = true; message.value = '';
   try { await testImageHost(draft.value); failed.value = false; message.value = t('imageHost.tested'); }
-  catch { failed.value = true; message.value = t('imageHost.failed'); }
+  catch (err) { failed.value = true; message.value = err instanceof ImageHostValidationError ? t(err.code === 'INVALID_STORAGE_PATH' ? 'imageHost.invalidPath' : 'imageHost.invalidCdn') : t('imageHost.failed'); }
   finally { busy.value = false; }
 }
 </script>
@@ -52,6 +59,7 @@ async function test(): Promise<void> {
         <label><span>{{ t('imageHost.accessKeyId') }}</span><input v-model.trim="draft.accessKeyId" type="password" autocomplete="new-password" /></label>
         <label><span>{{ t('imageHost.accessKeySecret') }}</span><input v-model="draft.accessKeySecret" type="password" autocomplete="new-password" /></label>
         <label><span>{{ t('imageHost.cdnHost') }}</span><input v-model.trim="draft.cdnHost" placeholder="https://" autocomplete="off" /></label>
+        <p class="hint">{{ t('imageHost.cdnHostHint') }}</p>
       </template>
       <label><span>{{ t('imageHost.path') }}</span><input v-model.trim="draft.path" autocomplete="off" /></label>
       <p class="hint">{{ t('imageHost.testHint') }}</p>

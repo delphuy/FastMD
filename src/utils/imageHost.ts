@@ -14,6 +14,10 @@ export interface ImageHostConfig extends ImageHostProvider {
 }
 const blank = (): ImageHostProvider => ({ username: '', repo: '', branch: 'main', token: '', path: '', region: '', bucket: '', accessKeyId: '', accessKeySecret: '', cdnHost: '', useCdn: false });
 const fields = Object.keys(blank()) as Array<keyof ImageHostProvider>;
+function hostKind(value: unknown): ImageHostKind | null {
+  if (value === 'aliyun' || value === 'oss') return 'oss';
+  return value === 'github' || value === 'gitee' ? value : null;
+}
 function provider(value: unknown): ImageHostProvider {
   const src = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const result = blank();
@@ -25,11 +29,18 @@ function provider(value: unknown): ImageHostProvider {
 }
 export function normalizeImageHost(value: unknown): ImageHostConfig {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  const kind: ImageHostKind = raw.kind === 'github' || raw.kind === 'oss' ? raw.kind : 'gitee';
+  const kind: ImageHostKind = hostKind(raw.kind) ?? 'gitee';
   const saved = raw.providers && typeof raw.providers === 'object' ? raw.providers as Record<string, unknown> : {};
   const current = provider(saved[kind] ?? raw);
   const providers: Partial<Record<ImageHostKind, ImageHostProvider>> = {};
   for (const key of ['gitee', 'github', 'oss'] as const) if (saved[key]) providers[key] = provider(saved[key]);
+  if (kind !== 'oss' && !providers.oss && ['region', 'bucket', 'accessKeyId', 'accessKeySecret'].some(key => typeof raw[key] === 'string' && !!(raw[key] as string).trim())) {
+    const legacyOss = blank();
+    for (const key of ['region', 'bucket', 'accessKeyId', 'accessKeySecret', 'cdnHost', 'path'] as const) {
+      if (typeof raw[key] === 'string') legacyOss[key] = raw[key] as string;
+    }
+    providers.oss = legacyOss;
+  }
   providers[kind] = current;
   return { ...raw, ...current, kind, uploadMode: raw.uploadMode === 'host' || (raw.uploadMode == null && !!raw.kind) ? 'host' : 'local', providers };
 }
@@ -42,7 +53,104 @@ export function updateImageHost(config: ImageHostConfig, patch: Partial<ImageHos
   const next = { ...config, ...patch };
   return { ...next, providers: { ...next.providers, [next.kind]: provider(next) } };
 }
+
+/** 旧版只有当前服务商的一组平面字段；导入时不能擦掉当前已有的其他服务商。 */
+export function mergeImportedImageHost(current: unknown, incoming: unknown): ImageHostConfig {
+  const original = normalizeImageHost(current);
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return original;
+  const raw = incoming as Record<string, unknown>;
+  const snapshots: Partial<Record<ImageHostKind, ImageHostProvider>> = { ...original.providers };
+  if (current && typeof current === 'object') snapshots[original.kind] = provider(current);
+  const merge = (kind: ImageHostKind, value: unknown, allowed: readonly (keyof ImageHostProvider)[] = fields) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const src = value as Record<string, unknown>;
+    const result = provider(snapshots[kind]);
+    let changed = false;
+    for (const key of allowed) {
+      if (key === 'useCdn') {
+        if (typeof src[key] === 'boolean') { result.useCdn = src[key]; changed = true; }
+      } else if (typeof src[key] === 'string' && (src[key] as string).trim()) {
+        result[key] = src[key] as string;
+        changed = true;
+      }
+    }
+    if (changed) snapshots[kind] = result;
+  };
+  const importedKind = hostKind(raw.kind);
+  const active = importedKind ?? original.kind;
+  if (importedKind) merge(importedKind, raw);
+  // 旧版可能在非 OSS 模式仍保留平面的 OSS 字段；空值绝不覆盖已保存的信息。
+  if (importedKind !== 'oss' && ['region', 'bucket', 'accessKeyId', 'accessKeySecret'].some(key => typeof raw[key] === 'string' && !!(raw[key] as string).trim())) {
+    merge('oss', raw, ['region', 'bucket', 'accessKeyId', 'accessKeySecret', 'cdnHost']);
+  }
+  if (raw.providers && typeof raw.providers === 'object' && !Array.isArray(raw.providers)) {
+    const saved = raw.providers as Record<string, unknown>;
+    for (const kind of ['gitee', 'github', 'oss'] as const) merge(kind, saved[kind]);
+  }
+  return { ...original, ...raw, ...provider(snapshots[active]), kind: active, providers: snapshots,
+    uploadMode: raw.uploadMode === 'local' ? 'local' : 'host' };
+}
+
+/** 只报告来源中真实存在的配置，不能凭一套共享字段推断多个仓库图床。 */
+export function importedImageHostKinds(value: unknown): ImageHostKind[] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  const raw = value as Record<string, unknown>;
+  const found = new Set<ImageHostKind>();
+  const has = (v: unknown, keys: string[]) => !!v && typeof v === 'object' && keys.some(k => typeof (v as Record<string, unknown>)[k] === 'string' && !!((v as Record<string, unknown>)[k] as string).trim());
+  const repoKeys = ['username', 'repo', 'token'];
+  const ossKeys = ['region', 'bucket', 'accessKeyId', 'accessKeySecret'];
+  const kind = hostKind(raw.kind);
+  if ((kind === 'gitee' || kind === 'github') && has(raw, repoKeys)) found.add(kind);
+  if (has(raw, ossKeys)) found.add('oss');
+  if (raw.providers && typeof raw.providers === 'object' && !Array.isArray(raw.providers)) {
+    const saved = raw.providers as Record<string, unknown>;
+    for (const item of ['gitee', 'github', 'oss'] as const) if (has(saved[item], item === 'oss' ? ossKeys : repoKeys)) found.add(item);
+  }
+  return [...found];
+}
 export const importInstalledImageHost = () => call<Record<string, unknown> | null>('import_installed_image_host');
+
+export class ImageHostValidationError extends Error {
+  constructor(readonly code: 'INVALID_CDN_URL' | 'INVALID_STORAGE_PATH' = 'INVALID_CDN_URL') {
+    super(code);
+    this.name = 'ImageHostValidationError';
+  }
+}
+
+/** OSS 控制台的 oss://桶名/目录 与普通目录前缀都可作为存储目录。 */
+export function normalizeStoragePath(config: ImageHostConfig): string {
+  let path = config.path.trim();
+  if (config.kind === 'oss' && /^oss:\/\//i.test(path)) {
+    try {
+      const url = new URL(path);
+      if (url.hostname.toLowerCase() !== config.bucket.trim().toLowerCase() || url.username || url.password || url.port || url.search || url.hash) throw new Error();
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      throw new ImageHostValidationError('INVALID_STORAGE_PATH');
+    }
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) {
+    throw new ImageHostValidationError('INVALID_STORAGE_PATH');
+  }
+  path = path.replace(/^\/+|\/+$/g, '');
+  if (path && path.split('/').some(part => !part || part === '.' || part === '..' || /[\\\u0000-\u001f\u007f]/.test(part))) {
+    throw new ImageHostValidationError('INVALID_STORAGE_PATH');
+  }
+  return path;
+}
+
+/** 自定义访问域名允许省略协议，统一使用 HTTPS；拒绝凭据、查询参数和片段。 */
+export function normalizeCdnHost(value: string): string {
+  const raw = value.trim();
+  if (!raw) return '';
+  const candidate = raw.startsWith('//') ? `https:${raw}` : /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.search || url.hash) throw new ImageHostValidationError();
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    throw new ImageHostValidationError();
+  }
+}
 
 const encoder = new TextEncoder();
 const hex = (value: ArrayBuffer) => Array.from(new Uint8Array(value), b => b.toString(16).padStart(2, '0')).join('');
@@ -80,19 +188,18 @@ async function send(config: ImageHostConfig, path: string, contentType: string, 
     ...signed, contentType, data, test,
   } });
 }
-export async function testImageHost(config: ImageHostConfig): Promise<void> { await send(config, '', '', null, true); }
+export async function testImageHost(config: ImageHostConfig): Promise<void> {
+  if (config.kind === 'oss') normalizeCdnHost(config.cdnHost);
+  normalizeStoragePath(config);
+  await send(config, '', '', null, true);
+}
 export async function uploadImageHost(config: ImageHostConfig, file: File, data: string): Promise<string> {
   const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
   if (!/^[a-z0-9]{1,8}$/.test(ext)) throw new Error('INVALID_IMAGE_EXTENSION');
-  const prefix = config.path.trim().replace(/^\/+|\/+$/g, '');
+  const prefix = normalizeStoragePath(config);
   const path = [prefix, `${crypto.randomUUID()}.${ext}`].filter(Boolean).join('/');
   const type = file.type.startsWith('image/') ? file.type : 'application/octet-stream';
-  let cdn = '';
-  if (config.kind === 'oss' && config.cdnHost.trim()) {
-    const host = new URL(config.cdnHost.trim());
-    if (host.protocol !== 'https:' || host.username || host.password || host.search || host.hash) throw new Error('INVALID_CDN_URL');
-    cdn = host.toString().replace(/\/$/, '');
-  }
+  const cdn = config.kind === 'oss' ? normalizeCdnHost(config.cdnHost) : '';
   const url = await send(config, path, type, data, false);
   if (config.kind === 'github' && config.useCdn) return `https://cdn.jsdelivr.net/gh/${encodeURIComponent(config.username)}/${encodeURIComponent(config.repo)}@${encodeURIComponent(config.branch)}/${encodePath(path)}`;
   if (cdn) return `${cdn}/${encodePath(path)}`;
