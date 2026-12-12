@@ -101,10 +101,12 @@ cd src-tauri && cargo test
 
 # 打 Windows 安装包（NSIS，currentUser 免管理员）
 # 若报 safe-delete 批量删除确认，先手动清空 dist/ 再跑
-npm run tauri build
+npm run tauri build -- --bundles nsis
 ```
 
 > **注意**：仓库内 `vendor/schemars` 是依赖补丁（修 tauri 链上 schemars 0.8.22 × indexmap 1.9.3 的 E0107），由 `src-tauri/Cargo.toml` 的 `[patch.crates-io]` 引用——**删除会导致编译失败**。
+
+Windows x64 安装包通过 `tauri.windows.conf.json` 将 `src-tauri/windows/WebView2Loader.dll` 放到程序旁边，供 GNU 工具链构建的程序加载。此文件来自锁定的 `webview2-com-sys 0.38.2` 的 x64 目录；升级依赖或构建其他架构时，须同步替换为对应版本与架构的加载器。目标机器仍需安装 WebView2 Runtime。
 
 ### Windows 便携版构建
 

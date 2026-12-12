@@ -6,7 +6,7 @@ import ts from 'typescript';
 let source = await readFile(new URL('../src/utils/imageHost.ts', import.meta.url), 'utf8');
 source = source.replace("import { call } from '../api/ipc';", "const call = (...args) => globalThis.__imageHostCall(...args);");
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { normalizeImageHost, switchImageHost, updateImageHost, mergeImportedImageHost, importedImageHostKinds, normalizeCdnHost, signOss, testImageHost, uploadImageHost } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { normalizeImageHost, switchImageHost, updateImageHost, mergeImportedImageHost, importedImageHostKinds, normalizeCdnHost, normalizeStoragePath, signOss, testImageHost, uploadImageHost } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 
 const legacy = { kind: 'gitee', username: 'owner', repo: 'images', branch: 'main', token: 'test-token', path: '图/测试', extraField: '保留' };
 let config = normalizeImageHost(legacy);
@@ -49,6 +49,12 @@ for (const invalid of ['http://example.com', 'https://user:pass@example.com', 'h
 }
 
 const oss = { ...config, kind: 'oss', region: 'cn-hangzhou', bucket: 'examplebucket', accessKeyId: 'example-id', accessKeySecret: 'example-secret' };
+assert.equal(normalizeImageHost({ ...oss, kind: 'aliyun', providers: {} }).kind, 'oss', '旧版阿里云类型应识别为 OSS');
+assert.equal(normalizeStoragePath({ ...oss, path: 'oss://examplebucket/目录/图片/' }), '目录/图片', 'OSS 控制台地址应还原为桶内目录');
+assert.equal(normalizeStoragePath({ ...oss, path: '普通/目录/' }), '普通/目录', '普通目录路径应保留');
+for (const path of ['oss://otherbucket/目录', 'oss://examplebucket/目录?x=1', 'https://example.com/目录', '目录//图片']) {
+  assert.throws(() => normalizeStoragePath({ ...oss, path }), e => e.code === 'INVALID_STORAGE_PATH', '错误的存储目录应提供稳定错误码');
+}
 const timestamp = '20250411T064124Z', date = '20250411', region = 'cn-hangzhou';
 const result = await signOss(oss, 'test.png', 'image/png', false, new Date('2025-04-11T06:41:24Z'));
 const headers = `content-type:image/png\nx-oss-content-sha256:UNSIGNED-PAYLOAD\nx-oss-date:${timestamp}\n`;

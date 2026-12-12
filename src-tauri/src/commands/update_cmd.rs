@@ -44,22 +44,15 @@ fn http_status_error(what: &str, status: reqwest::StatusCode) -> AppError {
     }
 }
 
-/// 下载 URL 白名单校验（P0-1/P1-4）：仅 https 协议 + GitHub 官方域名。
-/// host 取 `://` 与下一个 `/` 之间（端口/用户信息形态白名单域不存在，自然被拒）。
-/// 按**域边界**匹配而非裸后缀：`evilgithub.com` 也以 `github.com` 结尾，
-/// 裸 `ends_with` 会放行，故要求 host 等于白名单域本身、或以 `.` + 白名单域结尾。
-/// 手写字符串解析，不引 url crate：判定只需要协议与 host 两段。
+/// 初始地址及每一次重定向均须使用 HTTPS 和 GitHub 的发布资产域名。
 fn validate_download_url(url: &str) -> AppResult<()> {
-    const ALLOWED_HOSTS: [&str; 2] = ["github.com", "objects.githubusercontent.com"];
-
-    // scheme 大小写不敏感（RFC 3986），先归一再判协议
-    if !url[..url.len().min(8)].eq_ignore_ascii_case("https://") {
-        return Err(AppError::InvalidArg(format!(
-            "下载地址仅支持 https 协议: {url}"
-        )));
+    const ALLOWED_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|_| AppError::InvalidArg("下载地址无效".into()))?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some() {
+        return Err(AppError::InvalidArg("下载地址仅支持 GitHub HTTPS 地址".into()));
     }
-    let rest = &url["https://".len()..];
-    let host = rest.split('/').next().unwrap_or("").to_ascii_lowercase();
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
     let allowed = ALLOWED_HOSTS.iter().any(|d| {
         host == *d
             || (host.len() > d.len()
@@ -204,6 +197,15 @@ pub async fn download_update(download_url: String, app: tauri::AppHandle) -> App
 
     let client = reqwest::Client::builder()
         .user_agent("fastmd-updater")
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("更新下载重定向次数过多")
+            } else if validate_download_url(attempt.url().as_str()).is_err() {
+                attempt.error("更新下载重定向目标不在允许的域名内")
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|e| AppError::Io(format!("创建下载客户端失败: {e}")))?;
 
@@ -386,6 +388,7 @@ mod tests {
         let ok = [
             "https://github.com/delphuy/FastMD/releases/download/v1.0.0/FastMD-setup.exe",
             "https://objects.githubusercontent.com/gh/delphuy/FastMD/x.exe",
+            "https://release-assets.githubusercontent.com/github-production-release-asset/123",
             "https://GITHUB.COM/x", // scheme/host 大小写不敏感
         ];
         for u in ok {
@@ -403,6 +406,7 @@ mod tests {
             "https://user@github.com/x",     // 用户信息形态
             "ftp://github.com/x",
             "github.com/x",
+            "非英文地址",
             "",
         ];
         for u in bad {
