@@ -4,7 +4,9 @@
 >
 > 本地优先、中文原生。文档和设置保存在本机；用户可选择本地图片目录或自行配置图床，更新检查和图床上传需要联网。
 
-**下载安装**：发布后可从 [FastMD Releases](https://github.com/delphuy/FastMD/releases) 获取安装包。
+**下载安装**：从 [FastMD Releases](https://github.com/delphuy/FastMD/releases) 获取 Windows 安装包或便携版 ZIP，以及 macOS 安装包。
+
+Windows 便携版解压后运行 `FastMD.exe`，程序、`WebView2Loader.dll` 与 `fastmd-data` 目录须放在一起；配置、会话和历史记录保存在 `fastmd-data`。升级时替换程序和 DLL，保留原有数据目录。目标机器需要安装 WebView2 Runtime。
 
 ## 技术栈
 

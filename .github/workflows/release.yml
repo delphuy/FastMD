@@ -1,7 +1,7 @@
 # FastMD 发布流水线（Windows + macOS 双端三产物，一个 workflow）
 #
 # 触发：push v* 标签自动跑；workflow_dispatch 手动跑（可指定 ref 为某个 tag，补传历史版本安装包）。
-# 产物：Windows NSIS 安装包（x64）+ macOS 双架构 .dmg，tag 触发时按
+# 产物：Windows NSIS 安装包与便携 ZIP（x64）+ macOS 双架构 .dmg，tag 触发时按
 #       FastMD_${VERSION}_{x64-setup.exe | aarch64-apple-darwin.dmg | x86_64-apple-darwin.dmg}
 #       规范成 ASCII 资产名挂到同名 GitHub Release（官网三条直链严格照这个模板）。
 #
@@ -113,11 +113,23 @@ jobs:
       - name: 构建（NSIS 安装包）
         run: npx tauri build --bundles nsis
 
+      - name: 生成 Windows 便携包
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $env:FASTMD_PORTABLE_DIR = Join-Path $env:RUNNER_TEMP "fastmd-portable-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          node scripts/prepare-portable.mjs src-tauri/target/release/fastmd.exe src-tauri/windows/WebView2Loader.dll
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/package-portable.py $env:FASTMD_PORTABLE_DIR "src-tauri/target/release/bundle/FastMD_${version}_x64-portable.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: fastmd-windows-x64
-          path: src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/*-portable.zip
           if-no-files-found: error
 
       - name: 规范资产名并上传到 Release（tag 触发 / dispatch 补传）
@@ -146,6 +158,12 @@ jobs:
             echo "Release 已包含 ${ASSET}，保留现有文件"
           else
             gh release upload "${REF}" "$DIR/${ASSET}"
+          fi
+          PORTABLE="FastMD_${VERSION}_x64-portable.zip"
+          if gh release view "${REF}" --json assets --jq '.assets[].name' | grep -Fxq "${PORTABLE}"; then
+            echo "Release 已包含 ${PORTABLE}，保留现有文件"
+          else
+            gh release upload "${REF}" "src-tauri/target/release/bundle/${PORTABLE}"
           fi
 
   build-macos:
