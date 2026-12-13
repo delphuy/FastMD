@@ -1,4 +1,4 @@
-%% @title MkDown 关键时序（4 张）
+%% @title FastMD 关键时序（4 张）
 %% 使用方法：将每个 sequenceDiagram 段落分别贴入支持 Mermaid 的渲染器。
 
 %% ============ 8.1 启动 → 加载工作区 → 恢复上次会话 ============
@@ -12,7 +12,7 @@ sequenceDiagram
     participant CMD as Tauri 命令/Rust
     participant ST as tauri-plugin-store
 
-    U->>FE: 双击启动 MkDown
+    U->>FE: 双击启动 FastMD
     FE->>SS: load()
     SS->>CMD: get_settings()
     CMD->>ST: 读取 settings.json

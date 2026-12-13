@@ -1,12 +1,13 @@
-# MkDown 开发方案：代码编辑引擎 + PDF 应用内预览
+# FastMD 开发方案：代码编辑引擎 + PDF 应用内预览
+
+> 历史设计参考；部分版本、决策和实现可能已过时，当前行为以源码为准。
 
 > 版本：v0.2（开发方案 · 已复审修订）
-> 作者：高见远（架构师）；复审修订：小B（2026-10-09，逐项对照真实代码，修正 5 处，见文末修订记录）
 > 日期：2026-10-09
-> 范围：在现有 MkDown（md-editor-v3 + Tauri 2 + Vue3 + Pinia）上扩展两项能力
+> 范围：在现有 FastMD（md-editor-v3 + Tauri 2 + Vue3 + Pinia）上扩展两项能力
 > 1. **代码编辑**：让 `.py/.rs/.ts/.js/.json/.sql/.css…` 等源文件用真正的代码编辑器打开（目前被 md-editor-v3 当 Markdown 误渲染）
 > 2. **PDF 应用内预览**：`pdf` 文件不再丢给系统程序，改为应用内 canvas 渲染
-> 决策（已与飞总确认）：代码引擎 = **CodeMirror 6 自建**；PDF = **pdfjs-dist** 渲染。
+> 决策（已与用户确认）：代码引擎 = **CodeMirror 6 自建**；PDF = **pdfjs-dist** 渲染。
 
 ---
 

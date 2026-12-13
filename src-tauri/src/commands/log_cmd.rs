@@ -134,8 +134,8 @@ mod tests {
 
     #[test]
     fn redact_home_is_case_insensitive_on_ascii() {
-        let home = PathBuf::from("C:\\Users\\FeiZong");
-        let msg = "err at c:\\users\\feizong\\doc.md and C:\\Users\\FeiZong\\b.md";
+        let home = PathBuf::from("C:\\Users\\TestUser");
+        let msg = "err at c:\\users\\testuser\\doc.md and C:\\Users\\TestUser\\b.md";
         assert_eq!(redact_home(msg, Some(&home)), "err at ~\\doc.md and ~\\b.md");
     }
 

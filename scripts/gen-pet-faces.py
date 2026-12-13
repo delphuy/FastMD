@@ -21,7 +21,7 @@ PREVIEW_DIR = ROOT / "repro" / "pet-frames"
 
 SOURCES = {
     "idle": ROOT / "vibe_images" / "mascot" / "focus.png",
-    "happy": ROOT / "vibe_images" / "mkdown-m-cat-3d-happy-v1_1792902398281_a9ec1207.png",
+    "happy": next(iter((ROOT / "vibe_images").glob("*happy*.png")), ROOT / "vibe_images" / "mascot" / "happy.png"),
     "greet": ROOT / "vibe_images" / "mascot" / "greet.png",
     "sleepy": ROOT / "vibe_images" / "mascot" / "sleepy.png",
     "read": ROOT / "vibe_images" / "mascot" / "read.png",

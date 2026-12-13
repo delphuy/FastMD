@@ -97,7 +97,7 @@ function fmtTime(ms: number) {
   overflow-y: auto;
 }
 .hero { text-align: center; }
-/* 品牌行：logo 与「码克」横向并排、垂直居中（2026-10-11 飞总指定）。
+/* 品牌行：logo 与「FastMD」横向并排、垂直居中（2026-10-11 用户指定）。
    logo 36px ≈ h1 28px 字号的 1.3 倍——与标题 cap 高度同量级，不再头重脚轻 */
 .brand {
   display: flex;
@@ -121,7 +121,7 @@ h1 {
 .sub { margin: 14px 0 0; font-size: 13px; color: var(--mk-fg-muted); }
 .engines { margin: 6px 0 0; font-size: 12px; color: var(--mk-fg-muted); opacity: 0.85; letter-spacing: 0.5px; }
 /* 窄窗两列自动换行（宽屏仍并排；recent-col 自带 max-width 42vw 防撑宽）
-   align-items: stretch —— 两列等高：右列高度跟随左列（2026-10-22 飞总指定） */
+   align-items: stretch —— 两列等高：右列高度跟随左列（2026-10-22 用户指定） */
 .cols { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px 48px; align-items: stretch; }
 .col { min-width: 220px; }
 /* 最近打开列：限宽防止超长文件名把整列撑开（截断由 .r-name 省略号负责）；

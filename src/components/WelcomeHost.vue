@@ -12,6 +12,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { useI18n } from '../i18n';
+import { BookOpen } from '@lucide/vue';
 import type { MdTemplate } from '../utils/markdownTemplate';
 import Welcome from './Welcome.vue';
 import WelcomeDesk from './WelcomeDesk.vue';
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   (e: 'open-workspace'): void;
   (e: 'create-workspace'): void;
   (e: 'open-file'): void;
+  (e: 'open-guide'): void;
   (e: 'new-template', tpl: MdTemplate): void;
   (e: 'new-kernel', kind: 'md' | 'mh' | 'code'): void;
   (e: 'open-recent', path: string): void;
@@ -41,6 +44,7 @@ const emit = defineEmits<{
 }>();
 
 const settings = useSettingsStore();
+const { t } = useI18n();
 
 const hostRef = ref<HTMLElement | null>(null);
 /* 初值取 0（而非「一个像样的窗口宽」）：auto 档首帧先落经典版，量到真实尺寸再决定要不要升级成书桌——
@@ -152,14 +156,21 @@ watch(showRail, (v) => emit('update:rail', v), { immediate: true });
       @new-template="(tpl: MdTemplate) => emit('new-template', tpl)"
       @open-recent="(p: string) => emit('open-recent', p)"
     />
+    <div class="guide-footer">
+      <button class="guide-entry" type="button" @click="emit('open-guide')"><BookOpen :size="15" />{{ t('welcome.openGuide') }}</button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .welcome-host {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
+.guide-footer { flex: none; display: flex; justify-content: flex-end; padding: 4px 24px 8px; }
+.guide-entry { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid var(--mk-border); border-radius: 8px; background: var(--mk-bg); color: var(--mk-fg); cursor: pointer; }
+.guide-entry:hover { background: var(--mk-hover); }
 </style>

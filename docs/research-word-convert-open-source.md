@@ -1,6 +1,8 @@
 # Word 双向转换开源方案调研（2026-10-13）
 
-> **落地状态（2026-10-13 当日实施完毕，待飞总实测）**：
+> 历史设计参考；部分版本、决策和实现可能已过时，当前行为以源码为准。
+
+> **落地状态（2026-10-13 当日实施完毕，待用户实测）**：
 > - ①Word→MD 已切换 `word-to-markdown-js`（`docxToMd.ts` 重写；图片 extract→savePastedImage 落盘链路复用）。
 > - ②MD→Word 已加社区引擎试点 `@mohtasham/md-to-docx`（`mdToDocxCommunity.ts`；设置「导出 Word 引擎」开关，仅 md 标签分流；mermaid 接 renderMermaidSvg→PNG）。
 > - ③Word→MH 已加高保真管线试点 `docxPreviewToMh.ts`（docx-preview breakPages:false + inline style 净化映射；设置「Word 转 Markhtml」开关）。
@@ -70,7 +72,7 @@
 
 ## 四、导出 PDF 选型（2026-10-13 新增需求）
 
-**最终方案：系统 Edge headless `--print-to-pdf`（Chromium 打印引擎）**——当晚从 html2canvas 图片型切换而来（首版实测效果不达标，飞总反馈"巨差"：html2canvas 逐像素重绘、CSS 覆盖不全、文字不可选、体积大、分页生硬）。
+**最终方案：系统 Edge headless `--print-to-pdf`（Chromium 打印引擎）**——当晚从 html2canvas 图片型切换而来（首版实测效果不达标，用户反馈"巨差"：html2canvas 逐像素重绘、CSS 覆盖不全、文字不可选、体积大、分页生硬）。
 
 | 候选 | 类型 | 结论 |
 |---|---|---|

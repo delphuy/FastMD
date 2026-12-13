@@ -276,9 +276,9 @@ function apparentZoom(): number {
   return clampZoom(Math.min(box.width / el.naturalWidth, box.height / el.naturalHeight) * 100);
 }
 
-/** 双击整块区域 = 页面全屏 / 还原。把码克当图片查看器用时，双击进来就该是整屏，再双击回去。
+/** 双击整块区域 = 页面全屏 / 还原。把FastMD当图片查看器用时，双击进来就该是整屏，再双击回去。
  *  写的是 editorStore.pageFull——与工具条「全屏」按钮、F11、外部打开时自动全屏同一份状态，
- *  不另开一套（见 mkdown-fullscreen-mechanics 那条：全屏必须单一入口）。 */
+ *  不另开一套（见 全屏机制 那条：全屏必须单一入口）。 */
 function onDblClick(): void {
   editor.pageFull = !editor.pageFull;
 }

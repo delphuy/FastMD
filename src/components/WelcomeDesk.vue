@@ -186,7 +186,7 @@ function onRailResize(w: number): void {
   }, 400);
 }
 /** 偏窄的 xl（侧栏展开时常见）：继续写作卡里「纸卡 + 三个按钮 + 保存状态」排不下一行，
- *  这一档把纸卡收窄、隐藏保存状态，避免按钮折行（飞总 2026-10-23 第 4 条）。
+ *  这一档把纸卡收窄、隐藏保存状态，避免按钮折行（用户 2026-10-23 第 4 条）。
  *  有左栏时内容带被吃掉约 146px，同一判据要换算到窗口宽：实测 1283 起折行，取 1300 留余量。
  *  栏可拖宽后按实际宽度平移同一判据（栏每宽 1px，折行点就右移 1px） */
 const tight = computed(() =>
@@ -994,7 +994,7 @@ const legendLabel: Record<string, string> = {
 };
 
 /** 星期标签必须跟着「滚动 7 天」的真实日期算：
- *  写死 一…日 时，今天是周五也会把今天的柱子标成「日」（飞总 2026-10-23 反馈）。
+ *  写死 一…日 时，今天是周五也会把今天的柱子标成「日」（用户 2026-10-23 反馈）。
  *  narrow 在 zh 下就是「五」、en 下是「F」，不用自己拼表 */
 const dayLabels = computed(() => {
   const locale = isEn.value ? 'en-US' : 'zh-CN';
@@ -1156,7 +1156,7 @@ const versionNote = computed(() => {
                   @keydown.space.prevent="emit('continue-edit', continuePath)"
                 >
                   <!-- 卡针：跨在纸卡上边缘，把纸「别」在卡面上。
-                       晴蓝 / 星蓝换成一枚印着码克 logo 的圆形徽章（见下方 palette 规则），
+                       晴蓝 / 星蓝换成一枚印着FastMD logo 的圆形徽章（见下方 palette 规则），
                        其余配色仍是金属长尾夹 -->
                   <span class="paper-pin" aria-hidden="true">
                     <svg viewBox="0 0 32 26">
@@ -1197,7 +1197,7 @@ const versionNote = computed(() => {
                       <g class="pin-badge">
                         <circle cx="16" cy="13" r="12.6" fill="url(#deskPinBadge)" stroke="#ffffff" stroke-opacity="0.5" stroke-width="0.9" />
                         <ellipse cx="12.2" cy="7.2" rx="6.4" ry="2.8" fill="#ffffff" opacity="0.18" transform="rotate(-18 12.2 7.2)" />
-                        <!-- 码克 logo：M + 光标，按 102 画布等比缩到这个 13px 的印面 -->
+                        <!-- FastMD logo：M + 光标，按 102 画布等比缩到这个 13px 的印面 -->
                         <g transform="translate(2.32 -1.04) scale(0.27)" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
                           <path d="M27 72 L27 32 L42 50 L57 32 L57 72" />
                         </g>
@@ -1625,7 +1625,7 @@ const versionNote = computed(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  /* 四周留白：卡片不贴窗边，视线自然收到中间（飞总 2026-10-23 第 4 条：再加一档） */
+  /* 四周留白：卡片不贴窗边，视线自然收到中间（用户 2026-10-23 第 4 条：再加一档） */
   padding: 40px 68px 22px;
   /* 目录栏到位时内距会从 40/68 收到 24/28，和栏宽一起补过渡，整页才不会瞬移 */
   transition: padding 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -1708,7 +1708,7 @@ const versionNote = computed(() => {
 :root[data-theme='light'] .brand-name {
   color: var(--desk-brand-deep);
 }
-/* 问候语接在日期行末尾：同一号的弱化色，只靠间距分隔（不加「·」，飞总 2026-10-23） */
+/* 问候语接在日期行末尾：同一号的弱化色，只靠间距分隔（不加「·」，用户 2026-10-23） */
 .brand-gap,
 .brand-greet {
   margin-left: 6px;
@@ -2125,7 +2125,7 @@ kbd {
   display: flex;
   flex-direction: column;
   /* 左栏从纸卡顶边起步、按钮落在纸卡底边上方 8px：左右两栏共用同一条上下边界，
-     不再把整块内容垂直居中在卡片余量里（飞总 2026-10-26 第 2 条） */
+     不再把整块内容垂直居中在卡片余量里（用户 2026-10-26 第 2 条） */
   justify-content: flex-start;
 }
 .doc {
@@ -2265,7 +2265,7 @@ kbd {
   width: 100%;
   height: 100%;
 }
-/* 晴蓝 / 星蓝：别针换成印着码克 logo 的圆形徽章——长尾夹与徽章各画一组，
+/* 晴蓝 / 星蓝：别针换成印着FastMD logo 的圆形徽章——长尾夹与徽章各画一组，
    只在两套蓝配色下切换显隐，其余配色仍是原来的金属长尾夹 */
 .pin-badge { display: none; }
 :root[data-palette='azure'] .paper-pin .pin-clip,
@@ -2552,7 +2552,7 @@ kbd {
 
 /* ---------- 新建 ---------- */
 /* 工作区两件并入同一栅格：6 张磁贴（2 列 × 3 行），高度够就一直带描述，
-   不再退化成文字链——实测 1080×667 也有富余（飞总 2026-10-23 第 1 条） */
+   不再退化成文字链——实测 1080×667 也有富余（用户 2026-10-23 第 1 条） */
 .new-grid {
   flex: 1;
   min-height: 0;
@@ -2789,7 +2789,7 @@ kbd {
 }
 
 /* ---------- 最近打开 ---------- */
-/* 20 条全量渲染、超出滚动，但不显示滚动条（飞总 2026-10-23）：
+/* 20 条全量渲染、超出滚动，但不显示滚动条（用户 2026-10-23）：
    滚轮/触控板照常滚，视觉上仍是一张干净的卡片 */
 .recent-list {
   flex: 1 1 auto;
@@ -2891,7 +2891,7 @@ kbd {
 }
 .ws-switch[aria-expanded='true'] .chev { transform: rotate(180deg); }
 /* 向上开：工作区卡在底行，向下展开会被 .desk-body 的 overflow:hidden 裁掉
-   （飞总反馈「切换没效果」，实际是菜单被裁、只剩「当前工作区」露在外面） */
+   （用户反馈「切换没效果」，实际是菜单被裁、只剩「当前工作区」露在外面） */
 .ws-menu {
   position: absolute;
   right: 0;

@@ -16,7 +16,15 @@ export const CodeEditorEngine = defineAsyncComponent(() => import('./CodeEditorE
  * @wangeditor/* 仅被 WangEditorEngine.vue 引用，动态 import 使其成独立 chunk 不进首屏（D4）。
  * 类型仍走 IMarkdownEngine 契约（EngineHandle），业务层用法与其余引擎一致。
  */
-export const WangEditorEngine = defineAsyncComponent(() => import('./WangEditorEngine.vue'));
+export function loadWangEditorEngine() {
+  // wangEditor 内置 Prism 默认会扫描整页，误改 Markdown 预览中的代码块。
+  // 富文本引擎自身按需调用 tokenize，无需 Prism 的全局自动扫描。
+  const scope = window as Window & { Prism?: { manual?: boolean } };
+  scope.Prism ??= {};
+  scope.Prism.manual = true;
+  return import('./WangEditorEngine.vue');
+}
+export const WangEditorEngine = defineAsyncComponent(loadWangEditorEngine);
 export type {
   EngineHandle,
   CommonEngineHandle,

@@ -16,6 +16,9 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Editor, Toolbar } from '@wangeditor/editor-for-vue';
 import { i18nChangeLanguage } from '@wangeditor/editor';
+// 内置 PHP 语法注册了模板钩子，但 wangEditor 的打包版本遗漏了其依赖。
+// 在引擎初始化完成前补齐，避免高亮任意语言时触发 tokenizePlaceholders 异常。
+import 'prismjs/components/prism-markup-templating.js';
 import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor/editor';
 import { convertFileSrc } from '@tauri-apps/api/core';
 
@@ -993,7 +996,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-/* ---- 工具条：单行不换行；项高 32px（飞总指定，比 md 内核 35px 更紧凑）----
+/* ---- 工具条：单行不换行；项高 32px（用户指定，比 md 内核 35px 更紧凑）----
    弹层锚点必须与项高同步改：内核 tooltip :before top:40 / :after top:30 /
    下拉·弹层·分组菜单 margin-top:40 全部锚定默认项高 40px，这里统一压到 32px，
    保证 tooltip 与下拉紧贴工具条。严禁 overflow:hidden（裁 tooltip/弹层） ---- */

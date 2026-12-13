@@ -21,8 +21,6 @@ import AppDialog from '../components/AppDialog.vue';
 import FolderPicker from '../components/FolderPicker.vue';
 import FloatTip from '../components/FloatTip.vue';
 import EditorCtxMenu from '../components/EditorCtxMenu.vue';
-// 段落源码浮窗（功能组1-4）：体积极小的常驻浮层，直接同步引入，不值得为它单开 chunk
-import ParagraphSourcePopover from '../components/ParagraphSourcePopover.vue';
 import WikiPreviewPopover from '../components/WikiPreviewPopover.vue';
 // 崩溃草稿找回横幅（功能组3-12）：同上，极小常驻横幅，同步引入；
 // 显示与否由 editorStore.restoredDraftCount 驱动（hydrateSession 回填）
@@ -57,9 +55,9 @@ const CommandPalette = defineAsyncComponent(() => import('../components/CommandP
 import ImagePreview from '../components/preview/ImagePreview.vue';
 import HtmlFrame from '../components/preview/HtmlFrame.vue';
 import SvgFrame from '../components/preview/SvgFrame.vue';
-import { MdEditorV3Engine, CodeEditorEngine, WangEditorEngine, type EngineHandle } from '../adapters';
+import { MdEditorV3Engine, CodeEditorEngine, WangEditorEngine, loadWangEditorEngine, type EngineHandle } from '../adapters';
 import { cancelScrollRestore } from '../adapters/scrollRestore';
-import type { EditorCtxPayload, ParaSourcePayload, WikiHoverPayload, WikiPreviewState } from '../adapters/IMarkdownEngine';
+import type { EditorCtxPayload, WikiHoverPayload, WikiPreviewState } from '../adapters/IMarkdownEngine';
 import type { CommandItem } from '../utils/commandRegistry';
 import { buildWikiFileIndex, renderWikiSummary, resolveWikiTarget, setWikiRenderContext, WIKI_PREVIEW_LIMIT } from '../utils/wikiLink';
 import { extractOutline } from '../utils/outline';
@@ -120,6 +118,7 @@ import {
 import type { BlockFormatKind } from '../utils/mdLineFormat';
 import { expandReplacement, findMatchAt, replaceAll, type FindOptions, type ReplaceRequest } from '../utils/mdReplace';
 import { TEMPLATES, type MdTemplate } from '../utils/markdownTemplate';
+import welcomeGuide from '../../docs/FastMD-体验指南.md?raw';
 import { debounce } from '../utils/common';
 import { queueDocumentSave, saveTabsForClose } from '../utils/documentSaveQueue';
 import { archiveFleetingNote } from '../utils/archiveFleeting';
@@ -968,6 +967,20 @@ function rememberRecent(path: string) {
   void settings.update({
     recentFiles: [{ path, openedAtMs: Date.now() }, ...rest].slice(0, 20),
   });
+}
+
+async function openWelcomeGuide(onlyIfEmpty = false) {
+  const title = t('welcome.guideTitle');
+  const existing = tabs.tabs.find((tab) => !tab.path && tab.title === title);
+  if (existing) { tabs.activate(existing.id); return; }
+  // 图片仅在打开示例时载入；内联后另存为独立 Markdown 也能离线显示。
+  const image = (await import('../../docs/images/fastmd-hero.png?inline')).default;
+  if (onlyIfEmpty && (tabs.tabs.length > 0 || ws.root)) return;
+  const content = welcomeGuide.replace('images/fastmd-hero.png', image);
+  const tab = tabs.newUntitled(content, 'read', 'md', '', { title });
+  // 内置示例未修改时可直接关闭；实际输入后仍按未命名文档提示保存。
+  tab.isDirty = false;
+  editor.setMode('read');
 }
 
 function newFromTemplate(tpl: MdTemplate) {
@@ -2605,80 +2618,6 @@ async function onCtxPasteCode(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 段落级操作（功能组1-4）：行侧手柄 / Ctrl+Shift+↑↓D 快捷键已在引擎内闭环，
-// 本层接管三件事——① 阅读态/分栏预览侧的段落源码浮窗（引擎 show/hideParaSource 事件）；
-// ② 右键菜单「上移/下移/复制段落」分发（与快捷键同源动作）；③ 浮窗上的复制/跳编辑。
-// ---------------------------------------------------------------------------
-
-/** 当前浮窗载荷：null = 收起。引擎侧 hideParaSource 无载荷也连发，故先判空省事 */
-const paraSource = ref<ParaSourcePayload | null>(null);
-/** 指针已进入浮窗：屏蔽延迟收起，允许从正文块滑进浮窗继续看 */
-const paraKeep = ref(false);
-/** 离开块后的延迟收起计时器（180ms：块 → 浮窗之间的过渡空隙不掉线） */
-let paraHideTimer: number | undefined;
-
-function cancelParaHide(): void {
-  if (paraHideTimer !== undefined) {
-    clearTimeout(paraHideTimer);
-    paraHideTimer = undefined;
-  }
-}
-
-/** 引擎上报段落源码切片（悬停正文块）：立即换载荷，浮窗组件自行量尺寸定位 */
-function onParaShow(p: ParaSourcePayload): void {
-  cancelParaHide();
-  paraSource.value = p;
-}
-
-/** 引擎上报离开正文块：延迟收起，给指针滑向浮窗留过渡时间 */
-function onParaHide(): void {
-  if (!paraSource.value) return;
-  cancelParaHide();
-  paraHideTimer = window.setTimeout(() => {
-    paraHideTimer = undefined;
-    if (!paraKeep.value) paraSource.value = null;
-  }, 180);
-}
-
-/** 指针进入浮窗：保持显示并取消待收起 */
-function onParaKeep(): void {
-  paraKeep.value = true;
-  cancelParaHide();
-}
-
-/** 指针离开浮窗：与离开正文块同待遇，重新走延迟收起 */
-function onParaClose(): void {
-  paraKeep.value = false;
-  onParaHide();
-}
-
-/** 浮窗「复制源码」：与右键「复制代码/复制全文」同一条剪贴板链路与提示口径 */
-async function onParaCopy(source: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(source);
-    editor.showToast(t('editor.paragraph.copied'), 'success');
-  } catch {
-    // WebView 剪贴板 API 被拒时给明确出路，别让人对着没反应的按钮猜
-    editor.showToast(t('workbench.toast.clipboardBlocked', { k: modHint('C') }), 'error');
-  }
-}
-
-/** 浮窗「跳到该段编辑」：先收浮窗，切编辑态后等布局就绪（nextTick + rAF）再按行定位
- *  （scrollToLine 直达；cancelScrollRestore 先行让位，与 gotoLine 同节奏） */
-function onParaJump(line: number): void {
-  paraSource.value = null;
-  paraKeep.value = false;
-  cancelParaHide();
-  if (editor.mode !== 'edit') setMode('edit');
-  void nextTick(() => {
-    requestAnimationFrame(() => {
-      cancelScrollRestore();
-      engineRef.value?.scrollToLine(line);
-    });
-  });
-}
-
-// ---------------------------------------------------------------------------
 // Wiki 链接（功能组2-10 · 坑 15）：本层接管四件事——
 // ① 点击打开：与渲染同一纯函数（resolveWikiTarget）重解析（单一真相源），
 //    断链则走确认对话框复用 ws.createEntry 新建流程；
@@ -3540,7 +3479,7 @@ async function openArgsFiles(paths: string[]): Promise<DocumentTab | null> {
 function preloadEngineForPath(path: string): void {
   const kind = textKindOf(path);
   if (kind === 'md') void import('../adapters/MdEditorV3Engine.vue');
-  else if (kind === 'mh') void import('../adapters/WangEditorEngine.vue');
+  else if (kind === 'mh') void loadWangEditorEngine();
   else if (kind === 'html' || kind === 'svg' || isCodeExt(path) || fileKind(baseName(path)) === 'text') {
     void import('../adapters/CodeEditorEngine.vue');
   }
@@ -3587,7 +3526,7 @@ onMounted(async () => {
   idlePreload(() => {
     void import('../adapters/MdEditorV3Engine.vue');
     void import('../adapters/CodeEditorEngine.vue');
-    void import('../adapters/WangEditorEngine.vue');
+    void loadWangEditorEngine();
   });
   window.addEventListener('keydown', onKeydown, true);
   window.addEventListener('wheel', onFontWheel, { passive: false, capture: true });
@@ -3637,6 +3576,11 @@ onMounted(async () => {
   }
   const [,, hydrate] = await Promise.all([windowListenersTask, wsTask, sessionTask]);
 
+  // 无工作区且无打开文档时展示示例；启动参数和恢复会话始终优先。
+  if (!pending.length && !tabs.tabs.length && !ws.root) {
+    await openWelcomeGuide(true);
+  }
+
   if (hydrate?.restored) {
     applyActiveTabMode(hydrate.activeTab);
     // 草稿找回横幅（功能组3-12）：恢复了脏草稿时点亮，用户点「知道了」后归零收起。
@@ -3673,17 +3617,12 @@ onBeforeUnmount(() => {
   // 组件销毁时清掉未触发的提示定时器，避免回调访问已卸载的响应式状态
   for (const t of toasts.value) clearTimeout(t.timer);
   toasts.value = [];
-  cancelParaHide(); // 段落源码浮窗的延迟收起计时器同理
 });
 
 // 编辑器模式与 editorStore 保持一致
 watch(() => editor.mode, (m) => {
   const tab = tabs.activeTab;
   if (tab) tabs.updateTab(tab.id, { mode: m });
-  // 段落源码浮窗 fixed 定位不跟随模式切换后的滚动重排，切档即收起
-  paraSource.value = null;
-  paraKeep.value = false;
-  cancelParaHide();
 });
 </script>
 
@@ -3856,8 +3795,6 @@ watch(() => editor.mode, (m) => {
                   @hover-wiki="onWikiHover"
                   @hide-wiki="onWikiHide"
                   @editor-context="onEditorContext"
-                  @show-para-source="onParaShow"
-                  @hide-para-source="onParaHide"
                 />
                 <WangEditorEngine
                   v-if="wangEverMounted"
@@ -3926,6 +3863,7 @@ watch(() => editor.mode, (m) => {
               @open-workspace="openWorkspace"
               @create-workspace="createWorkspace"
               @open-file="openFileByDialog"
+              @open-guide="openWelcomeGuide"
               @new-template="newFromTemplate"
               @new-kernel="onWelcomeNewKernel"
               @open-recent="openFilePath"
@@ -4207,17 +4145,6 @@ watch(() => editor.mode, (m) => {
       @paragraph-move="onCtxParagraphMove"
       @paragraph-duplicate="onCtxParagraphDuplicate"
       @dismiss="editorCtx = null"
-    />
-
-    <!-- 段落源码浮窗（功能组1-4）：阅读态/分栏预览侧悬停段落块触发；锁定阅读仍可看，
-         但不给「跳到该段编辑」（canEdit 隐藏该按钮，防锁定态被绕道切编辑） -->
-    <ParagraphSourcePopover
-      :payload="paraSource"
-      :can-edit="!tabs.activeTab?.readLocked"
-      @keep="onParaKeep"
-      @close="onParaClose"
-      @copy="onParaCopy"
-      @jump="onParaJump"
     />
 
     <!-- Wiki 链接悬停预览浮窗（功能组2-10）：编辑窗格 / 预览区两条悬停链同源，

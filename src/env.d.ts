@@ -8,6 +8,8 @@ declare module '*.vue' {
 
 // @wangeditor/editor-for-vue 的 package.json exports 未正确指向类型文件（上游缺陷），
 // 手动指向其 dist/src/index.d.ts 等价声明
+declare module 'prismjs/components/prism-markup-templating.js';
+
 declare module '@wangeditor/editor-for-vue' {
   import type { DefineComponent } from 'vue';
   import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor/editor';

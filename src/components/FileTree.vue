@@ -1293,7 +1293,7 @@ watch(filteredTree, (nodes) => {
 .tree-table { display: grid; grid-template-columns: minmax(283px, 1fr) max-content max-content; }
 
 /* 两列都关：没有要对齐的列，退回普通块布局 —— 名字按容器宽自适应并省略，
-   整树宽度恒等于容器宽，横向滚动条不会出现（飞总要的「刚好不滚」） */
+   整树宽度恒等于容器宽，横向滚动条不会出现（用户要的「刚好不滚」） */
 .tree.no-meta .tree-table { display: block; width: auto; }
 /* 行有了自己的盒子：底色落到行上（cell 高度是 auto，画在 cell 上会短一截），
    顺便补圆角与右内距，高亮不再贴死面板右缘 */
