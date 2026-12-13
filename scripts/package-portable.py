@@ -3,6 +3,10 @@ from pathlib import Path
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
+# CI 可能使用不支持中文的默认控制台编码，确保成功提示不会导致打包任务失败。
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')
+
 if len(sys.argv) != 3:
     raise SystemExit('用法：python scripts/package-portable.py <便携目录> <输出 ZIP>')
 
