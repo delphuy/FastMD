@@ -16,7 +16,7 @@ import {
   watch,
 } from 'vue';
 import { MdEditor, MdPreview, type ToolbarNames } from 'md-editor-v3';
-import { Columns2, Table2, Link2, FilePlus2, Copy, Check } from '@lucide/vue';
+import { IndentIncrease, IndentDecrease, Columns2, Table2, Link2, FilePlus2, Copy, Check } from '@lucide/vue';
 // CM6 视图层：仅用 EditorView.scrollIntoView effect（纯数据 effect，跨实例安全，
 // 版本与内核同源扁平安装 6.43.x）。改用 TransactionSpec.scrollIntoView 会依赖 selection，
 // 而内核开了 scrollToSelection，改选区即被拉回视口 —— 滚动等于失效。
@@ -364,7 +364,7 @@ watch(
 //   导出/打印统一收在顶栏 Printer 按钮（自建打印宿主，见 exportPdf 段注释）。
 const toolbars: ToolbarNames[] = [
   'bold', 'underline', 'italic', 'strikeThrough', 'sub', 'sup', '-',
-  'title', 'quote', 'unorderedList', 'orderedList', 'task', '-',
+  'title', 'quote', 'unorderedList', 'orderedList', 4, 5, 'task', '-',
   'codeRow', 'code', 2, 'image', 3, 1, 'mermaid', 'katex', '-',
   'revoke', 'next', 'save', '=', 0, 'pageFullscreen',
 ];
@@ -418,7 +418,75 @@ function makeInsertTool(kind: 'table' | 'link' | 'image' | 'file', icon: typeof 
     }, [h(icon, { class: 'md-editor-icon', 'aria-hidden': 'true' })]),
   });
 }
-const defToolbars = h(Fragment, [h(SplitPreviewTool), h(makeInsertTool('table', Table2)), h(makeInsertTool('link', Link2)), h(makeInsertTool('file', FilePlus2))]);
+// 按父项正文起始列缩进，兼容 10. 等多位编号。子项跟随父项整体移动。
+function adjustList(outdent: boolean, backspace = false): boolean {
+  const view = getTableView() as unknown as EditorView | null;
+  if (!view || props.active === false || props.mode === 'read' || view.state.readOnly) return false;
+  const { doc, selection } = view.state;
+  const { from, to } = selection.main;
+  if (selection.ranges.length !== 1 || (backspace && from !== to)) return false;
+  const first = doc.lineAt(from);
+  const marker = /^([ \t]*)(?:[-+*]|\d{1,9}[.)])[ \t]+/;
+  const item = marker.exec(first.text);
+  if (!item) return false;
+  const depth = item[1].length;
+  if (backspace && from !== first.from + item[0].length && from !== first.from + depth) return false;
+  let delta = 0;
+  for (let n = first.number - 1; n > 0; n--) {
+    const line = doc.line(n).text;
+    if (!line.trim()) continue;
+    if (line.search(/\S/) > depth) continue;
+    const prev = marker.exec(line);
+    if (!prev) break;
+    if (outdent && prev[1].length === depth) continue;
+    if (outdent || prev[1].length === depth) {
+      delta = outdent ? prev[1].length - depth : prev[0].length - depth;
+    }
+    break;
+  }
+  if (!delta) return false;
+  const last = doc.lineAt(Math.max(from, to - 1)).number;
+  const changes = [];
+  for (let n = first.number; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    if (!line.text.trim()) continue;
+    const spaces = line.text.search(/\S/);
+    if (spaces <= depth && n > last) break;
+    if (spaces < depth || (spaces === depth && !marker.test(line.text))) return false;
+    changes.push({ from: line.from, to: line.from + Math.max(0, -delta), insert: ' '.repeat(Math.max(0, delta)) });
+  }
+  view.dispatch({ changes, userEvent: 'input.indent' });
+  view.focus();
+  return true;
+}
+
+function onListKey(e: KeyboardEvent) {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented ||
+      !(e.target instanceof Element) || !e.target.closest('.cm-content')) return;
+  const backspace = e.key === 'Backspace' && !e.shiftKey;
+  if ((e.key === 'Tab' || backspace) && adjustList(e.shiftKey || backspace, backspace)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}
+
+function makeListTool(outdent: boolean) {
+  return defineComponent({
+    inheritAttrs: false,
+    setup: () => () => {
+      const title = t(outdent ? 'toolbar.outdentList' : 'toolbar.indentList');
+      return h('button', {
+        class: 'md-editor-toolbar-item', type: 'button', title, 'aria-label': title,
+        onMousedown: (e: MouseEvent) => e.preventDefault(),
+        onClick: () => adjustList(outdent),
+      }, [h(outdent ? IndentDecrease : IndentIncrease, { class: 'md-editor-icon' })]);
+    },
+  });
+}
+
+const defToolbars = h(Fragment, [h(SplitPreviewTool), h(makeInsertTool('table', Table2)), h(makeInsertTool('link', Link2)), h(makeInsertTool('file', FilePlus2)),
+  h(makeListTool(false)), h(makeListTool(true)),
+]);
 
 // ---- 大纲提取（跳过代码块内的 # 行；唯一实现在 utils/outline.ts，P2-20 去重）----
 let outlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2315,6 +2383,7 @@ onMounted(() => {
   // 不用内核 domEventHandlers：一次性注册会因 CM 视图未就绪静默失效，见 onEditorContext 注释
   rootRef.value?.addEventListener('paste', onPasteTable, true);
   // Ctrl+Shift+V 纯文本粘贴打标（坑 6 ②级）：捕获阶段标记，onPasteTable 内消费
+  rootRef.value?.addEventListener('keydown', onListKey, true);
   rootRef.value?.addEventListener('keydown', onPastePlainShortcut, true);
   rootRef.value?.addEventListener('keydown', onImageMenuSelect, true);
   rootRef.value?.addEventListener('contextmenu', onEditorContext, true);
@@ -2354,6 +2423,7 @@ onBeforeUnmount(() => {
   rootRef.value?.removeEventListener('click', onImageMenuSelect, true);
   rootRef.value?.removeEventListener('click', onPreviewImgClick, true);
   rootRef.value?.removeEventListener('paste', onPasteTable, true);
+  rootRef.value?.removeEventListener('keydown', onListKey, true);
   rootRef.value?.removeEventListener('keydown', onPastePlainShortcut, true);
   rootRef.value?.removeEventListener('keydown', onImageMenuSelect, true);
   rootRef.value?.removeEventListener('contextmenu', onEditorContext, true);
@@ -2761,6 +2831,14 @@ onBeforeUnmount(() => {
 /* 功能栏视觉对齐：底色/边线对齐应用 chrome，图标色与 hover 语言同顶栏 ----
    md-editor v7 默认：图标 --md-color（亮 #3f4a54 / 暗 #999）、hover 底 --md-bk-color-outstand，
    与应用 token 体系脱节；这里逐项映射到 --mk-*，主题切换自动跟随 */
+/* 显式标记避免浏览器按子列表源码首号（如 2.）继续计数。 */
+.engine-root :deep(.md-editor-preview li[data-mk-marker])::marker {
+  content: attr(data-mk-marker) ' ' !important;
+}
+.engine-root :deep(.md-editor-preview li > ol) {
+  padding-inline-start: 4em;
+}
+
 .engine-root :deep(.md-editor-toolbar-wrapper) {
   padding-block: 2px;
   background-color: var(--mk-panel);

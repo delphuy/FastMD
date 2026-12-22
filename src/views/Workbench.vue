@@ -3629,6 +3629,7 @@ watch(() => editor.mode, (m) => {
 <template>
   <div class="workbench" :class="{ dark: settings.isDark }">
     <Toolbar
+      @home="tabs.activeId = null"
       :mode="editor.mode"
       :theme="settings.themeMode"
       :has-active="!!tabs.activeTab"

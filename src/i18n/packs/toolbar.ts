@@ -4,6 +4,9 @@
 export default {
   zh: {
     toolbar: {
+      home: '主页',
+      indentList: '增加列表缩进（Tab）',
+      outdentList: '减少列表缩进（Shift+Tab 或正文开头 Backspace）',
       // 更新检测
       downloading: '正在下载更新…',
       downloadingPct: '正在下载更新 {n}%',
@@ -98,6 +101,9 @@ export default {
   },
   en: {
     toolbar: {
+      home: 'Home',
+      indentList: 'Indent list (Tab)',
+      outdentList: 'Outdent list (Shift+Tab or Backspace at text start)',
       // 更新检测
       downloading: 'Downloading update…',
       downloadingPct: 'Downloading update {n}%',

@@ -3,7 +3,7 @@
 import { onBeforeUnmount, onMounted, ref, computed, watch, nextTick } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
-  List, FolderOpen, Folder, FolderPlus, FilePlus2, Save, SaveAll,
+  House, List, FolderOpen, Folder, FolderPlus, FilePlus2, Save, SaveAll,
   Pencil, Columns2, BookOpen,   Search, FileCode2, Printer,
   Sun, Moon, Settings, Minus, Plus, Download, Lock,
   PanelLeftOpen, PanelLeftClose,
@@ -62,6 +62,7 @@ const emit = defineEmits<{
   (e: 'new-workspace'): void;
   /** 最近打开（文档级）：点击最近文件请求重开，接线与欢迎页/收藏同一函数（openFilePath） */
   (e: 'open-recent', path: string): void;
+  (e: 'home'): void;
   (e: 'toggle-sidebar'): void;
   (e: 'new'): void;
   (e: 'new-kernel', kind: 'md' | 'mh'): void;
@@ -491,6 +492,9 @@ function onDocKeydown(e: KeyboardEvent) {
     >
       <PanelLeftOpen v-if="sidebarHidden" class="icon" />
       <PanelLeftClose v-else class="icon" />
+    </button>
+    <button class="tb-btn tb-btn--icon" :aria-label="t('toolbar.home')" v-tip="t('toolbar.home')" @click="emit('home')">
+      <House class="icon" />
     </button>
     <!-- 「文件」下拉：新建/打开文件与新建/打开工作区统一收在这里，点击展开 -->
     <div ref="fileWrapRef" class="tb-menu-wrap">

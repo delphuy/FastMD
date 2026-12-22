@@ -172,6 +172,7 @@ import { focusLineExtension } from './cmFocusLine';
 import { typewriterExtension } from './cmTypewriter';
 import { lineNumberAttrExtension } from './cmLineNumber';
 import { paragraphOpsExtension } from './cmParagraphOps';
+import { ListMarkers, listMarkerExtension } from './cmListMarkers';
 import { headingFoldExtension } from './cmHeadingFold';
 import { isMac } from '../utils/keyHint';
 import { joinRelPath } from '../utils/pathJoin';
@@ -464,6 +465,28 @@ export function setupMdRenderer(): void {
       //  必须在内核 md 实例建好时即挂（本回调就是唯一时机）；渲染上下文
       //  （当前文档 + 工作区索引）由引擎与 Workbench 分别注入 wikiLink.ts。 ----
       md.use(wikiLinkMdPlugin);
+      // Markdown-it 默认只允许 1. 中断段落。已有列表项内部，缩进后的
+      // 2. 等也应开始子列表；仅在段落探测时生效，不改变代码块或普通段落。
+      md.block.ruler.before('list', 'mk-nested-ordered', (state, line, _end, silent) => {
+        if (!silent || state.parentType !== 'paragraph' || state.listIndent < 0) return false;
+        const indent = state.sCount[line] - state.blkIndent;
+        if (indent < 0 || indent >= 4) return false;
+        return /^\d{1,9}[.)](?:[ \t]|$)/.test(
+          state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]),
+        );
+      }, { alt: ['paragraph'] });
+      md.core.ruler.push('mk-list-markers', state => {
+        const markers = new ListMarkers();
+        for (const token of state.tokens) {
+          if (token.type === 'ordered_list_open' || token.type === 'bullet_list_open') {
+            markers.open(token.type === 'ordered_list_open', Number(token.attrGet('start') ?? 1));
+          } else if (token.type === 'list_item_open') {
+            token.attrSet('data-mk-marker', markers.next());
+          } else if (token.type === 'ordered_list_close' || token.type === 'bullet_list_close') {
+            markers.close();
+          }
+        }
+      });
       // ---- 混排 HTML 直通（详见 sanitizeMixedHtml 注释）----
       // 必须在本回调内 set：内核 `st({html:false,…})` 之后紧接着回调本函数，
       // 此后不再改动 options，是唯一可覆盖 html 语义的时机。
@@ -550,6 +573,7 @@ export function setupMdRenderer(): void {
         { type: 'mk-typewriter', extension: typewriterExtension },
         { type: 'mk-line-number-attr', extension: lineNumberAttrExtension },
         { type: 'mk-paragraph-ops', extension: paragraphOpsExtension },
+        { type: 'mk-list-markers', extension: listMarkerExtension },
         { type: 'mk-heading-fold', extension: headingFoldExtension },
         { type: 'mk-wiki-link', extension: wikiLinkCmExtension },
       ];
